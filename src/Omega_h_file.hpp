@@ -262,6 +262,10 @@ Mesh read(filesystem::path const& basename, CommPtr comm);
 void write(filesystem::path const& basename, Mesh* mesh);
 }  // namespace xgc
 
+namespace mpas {
+Mesh read(filesystem::path const& filename, CommPtr comm);
+}
+
 namespace vtk {
 static constexpr bool do_compress = true;
 static constexpr bool dont_compress = false;
