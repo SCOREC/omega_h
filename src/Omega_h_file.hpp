@@ -263,6 +263,8 @@ void write(filesystem::path const& basename, Mesh* mesh);
 }  // namespace xgc
 
 namespace mpas {
+Mesh read(filesystem::path const& filename, const std::vector<std::string>& vtxFieldList, CommPtr comm);
+Mesh read(filesystem::path const& filename, filesystem::path const& vtxFieldListFile, CommPtr comm);
 Mesh read(filesystem::path const& filename, CommPtr comm);
 }
 
