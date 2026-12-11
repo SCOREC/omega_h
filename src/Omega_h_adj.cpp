@@ -780,13 +780,15 @@ class elements_across_sides_count_functor {
   };
 };
 
-Graph elements_across_sides(Int const dim, Adj const elems2sides,
-    Adj const sides2elems, Read<I8> const side_is_exposed) {
+Graph elements_across_sides(Omega_h_Family const family, Int const dim,
+    Adj const elems2sides, Adj const sides2elems,
+    Read<I8> const side_is_exposed) {
   OMEGA_H_TIME_FUNCTION;
+  OMEGA_H_CHECK(family != OMEGA_H_MIXED);
   auto const elem_side2side = elems2sides.ab2b;
   auto const side2side_elems = sides2elems.a2ab;
   auto const side_elem2elem = sides2elems.ab2b;
-  Int const nsides_per_elem = dim + 1;
+  Int const nsides_per_elem = element_degree(family, dim, dim - 1);
   auto const nelems =
       divide_no_remainder(elem_side2side.size(), nsides_per_elem);
   Write<LO> degrees(nelems);

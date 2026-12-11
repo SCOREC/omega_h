@@ -630,7 +630,8 @@ static Graph get_elem_diffusion_graph(Mesh* mesh) {
   }
   auto elems2sides = mesh->ask_down(dim, dim - 1);
   auto sides2elems = mesh->ask_up(dim - 1, dim);
-  return elements_across_sides(dim, elems2sides, sides2elems, sides_are_bdry);
+  return elements_across_sides(
+      mesh->family(), dim, elems2sides, sides2elems, sides_are_bdry);
 }
 
 Reals diffuse_densities_once(
