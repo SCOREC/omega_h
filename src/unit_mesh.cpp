@@ -314,13 +314,42 @@ static void test_star(Library* lib) {
 }
 
 static void test_dual(Library* lib) {
-  Mesh mesh(lib);
-  build_from_elems2verts(&mesh, OMEGA_H_SIMPLEX, 2, LOs({0, 1, 2, 2, 3, 0}), 4);
-  auto t2t = mesh.ask_dual();
-  auto t2tt = t2t.a2ab;
-  auto tt2t = t2t.ab2b;
-  OMEGA_H_CHECK(t2tt == offset_scan(LOs({1, 1})));
-  OMEGA_H_CHECK(tt2t == LOs({1, 0}));
+  {
+    Mesh mesh(lib);
+    build_from_elems2verts(
+        &mesh, OMEGA_H_SIMPLEX, 2, LOs({0, 1, 2, 2, 3, 0}), 4);
+    auto t2t = mesh.ask_dual();
+    auto t2tt = t2t.a2ab;
+    auto tt2t = t2t.ab2b;
+    OMEGA_H_CHECK(t2tt == offset_scan(LOs({1, 1})));
+    OMEGA_H_CHECK(tt2t == LOs({1, 0}));
+  }
+  {
+    // two quads sharing an edge, on a 3x2 grid of vertices
+    Mesh mesh(lib);
+    build_from_elems2verts(
+        &mesh, OMEGA_H_HYPERCUBE, 2, LOs({0, 1, 4, 3, 1, 2, 5, 4}), 6);
+    auto q2q = mesh.ask_dual();
+    OMEGA_H_CHECK(q2q.a2ab == offset_scan(LOs({1, 1})));
+    OMEGA_H_CHECK(q2q.ab2b == LOs({1, 0}));
+  }
+  {
+    // two hexes sharing a face, on a 3x2x2 grid of vertices
+    Mesh mesh(lib);
+    build_from_elems2verts(&mesh, OMEGA_H_HYPERCUBE, 3,
+        LOs({0, 1, 4, 3, 6, 7, 10, 9, 1, 2, 5, 4, 7, 8, 11, 10}), 12);
+    auto h2h = mesh.ask_dual();
+    OMEGA_H_CHECK(h2h.a2ab == offset_scan(LOs({1, 1})));
+    OMEGA_H_CHECK(h2h.ab2b == LOs({1, 0}));
+  }
+  // on a 2x2 (2D) and a 2x2x2 (3D) box of hypercubes, every element is a
+  // corner, with one neighbor across each interior side: 2 in 2D, 3 in 3D
+  for (Int dim = 2; dim <= 3; ++dim) {
+    auto mesh = build_box(lib->world(), OMEGA_H_HYPERCUBE, 1.0, 1.0,
+        dim == 3 ? 1.0 : 0.0, 2, 2, dim == 3 ? 2 : 0);
+    auto e2e = mesh.ask_dual();
+    OMEGA_H_CHECK(e2e.a2ab == offset_scan(LOs(mesh.nelems(), dim)));
+  }
 }
 
 static void test_quality() {

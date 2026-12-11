@@ -116,8 +116,9 @@ Adj transit(Adj const h2m, Adj const m2l, Topo_type const high_type,
 Graph verts_across_edges(Adj const e2v, Adj const v2e);
 Graph edges_across_tris(Adj const f2e, Adj const e2f);
 Graph edges_across_tets(Adj const r2e, Adj const e2r);
-Graph elements_across_sides(Int const dim, Adj const elems2sides,
-    Adj const sides2elems, Read<I8> const side_is_exposed);
+Graph elements_across_sides(Omega_h_Family const family, Int const dim,
+    Adj const elems2sides, Adj const sides2elems,
+    Read<I8> const side_is_exposed);
 
 template <Int nhhl>
 OMEGA_H_DEVICE Few<LO, nhhl> gather_down(LOs const& hl2l, Int h) {
