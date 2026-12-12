@@ -819,6 +819,12 @@ Graph elements_across_sides(Omega_h_Family const family, Int const dim,
   return Graph(elem2elem_elems, elem_elem2elem);
 }
 
+Graph elements_across_sides(Int const dim, Adj const elems2sides,
+    Adj const sides2elems, Read<I8> const side_is_exposed) {
+  return elements_across_sides(
+      OMEGA_H_SIMPLEX, dim, elems2sides, sides2elems, side_is_exposed);
+}
+
 #define INST(T)                                                                \
   template Read<I8> get_codes_to_canonical(Int deg, Read<T> ev2v);             \
   template void find_matches_ex(Int deg, LOs a2fv, Read<T> av2v, Read<T> bv2v, \
