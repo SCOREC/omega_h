@@ -24,15 +24,16 @@ namespace mpas {
 FieldMap readVtxFieldList(Omega_h::filesystem::path const& filename) {
   //TODO read from file
   return {
-    {real, "observedSurfaceVelocityX"},
-    {real, "observedSurfaceVelocityY"},
-    {real, "observedSurfaceVelocityUncertainty"},
-    {real, "sfcMassBal"},
-    {real, "surfaceAirTemperature"},
-    {real, "basalHeatFlux"},
-    {real, "observedThicknessTendency"},
-    {real, "floatingBasalMassBal"},
-    {integer, "idCell"}
+    {"observedSurfaceVelocityX", real},
+    {"observedSurfaceVelocityY", real},
+    {"observedSurfaceVelocityUncertainty", real},
+    {"sfcMassBal", real},
+    {"surfaceAirTemperature", real},
+    {"basalHeatFlux", real},
+    {"observedThicknessTendency", real},
+    {"floatingBasalMassBal", real},
+    {"geomModelIdCell", integer},
+    {"geomModelDimCell", integer}
   };
 }
 
@@ -153,7 +154,7 @@ void read_internal(int ncid, bool useCartesianCoords,
   auto cellsOnVertices = readArray<LO>(ncid, "cellsOnVertex", nVertices*3);
   std::map<std::string, HostWrite<Real> > fieldValsReal;
   std::map<std::string, HostWrite<LO> > fieldValsInt;
-  for(auto& [type,name] : vtxFieldNames) { //primal (polygonal) cell = dual (triangle) vertex
+  for(auto& [name,type] : vtxFieldNames) { //primal (polygonal) cell = dual (triangle) vertex
     if(type == real) {
       fieldValsReal[name] = readArray<Real>(ncid, name, nCells);
     } else if(type == integer) {
