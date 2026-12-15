@@ -17,13 +17,10 @@
 #include <netcdf.h>
 #endif  // OMEGA_H_USE_MPAS
 
-namespace {
+namespace Omega_h {
 
-enum FieldType { integer, real };
+namespace mpas {
 
-typedef std::map<FieldType, std::string> FieldMap;
-
-//TODO read from file
 FieldMap readVtxFieldList(Omega_h::filesystem::path const& filename) {
   return {
     {real, "observedSurfaceVelocityX"},
@@ -38,25 +35,19 @@ FieldMap readVtxFieldList(Omega_h::filesystem::path const& filename) {
   };
 }
 
-} //end anonymous namespace
-
-namespace Omega_h {
-
-namespace mpas {
-
 #ifndef OMEGA_H_USE_MPAS
 
-Mesh read(filesystem::path const&, const FieldMap&, CommPtr) {
-  Omega_h_fail("recompile with Omega_h_USE_MPAS enabled!\n");
-  return Mesh(comm->library()); //silence warning
-}
-
-Mesh read(filesystem::path const&, filesystem::path const&, CommPtr) {
+Mesh read(filesystem::path const&, const FieldMap&, CommPtr comm) {
   Omega_h_fail("recompile with Omega_h_USE_MPAS enabled!\n");
   return Mesh(comm->library()); //silence warning
 }
 
 Mesh read(filesystem::path const&, filesystem::path const&, CommPtr comm) {
+  Omega_h_fail("recompile with Omega_h_USE_MPAS enabled!\n");
+  return Mesh(comm->library()); //silence warning
+}
+
+Mesh read(filesystem::path const&, CommPtr comm) {
   Omega_h_fail("recompile with Omega_h_USE_MPAS enabled!\n");
   return Mesh(comm->library()); //silence warning
 }
