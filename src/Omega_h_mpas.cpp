@@ -21,7 +21,7 @@ namespace Omega_h {
 
 namespace mpas {
 
-FieldMap readVtxFieldList(Omega_h::filesystem::path const& filename) {
+FieldMap readMpasFieldList(Omega_h::filesystem::path const& filename) {
   //TODO read from file
   return {
     {"observedSurfaceVelocityX", real},
@@ -33,7 +33,9 @@ FieldMap readVtxFieldList(Omega_h::filesystem::path const& filename) {
     {"observedThicknessTendency", real},
     {"floatingBasalMassBal", real},
     {"geomModelIdCell", integer},
-    {"geomModelDimCell", integer}
+    {"geomModelDimCell", integer},
+    {"geomModelIdVertex", integer},
+    {"geomModelDimVertex", integer}
   };
 }
 
@@ -73,13 +75,53 @@ size_t readDimension(int ncid, const std::string name) {
   return dim;
 }
 
+//return the names of the dimensions of the variable
+std::vector<std::string> readVarDimNames(int ncid, const std::string name) {
+  int arrId;
+  int err = nc_inq_varid(ncid, name.c_str(), &arrId);
+  checkErr(err);
+  int ndims;
+  err = nc_inq_varndims(ncid, arrId, &ndims);
+  checkErr(err);
+  std::vector<int> dimIds(ndims);
+  err = nc_inq_vardimid(ncid, arrId, dimIds.data());
+  checkErr(err);
+  std::vector<std::string> dimNames;
+  for(auto dimId : dimIds) {
+    char dimName[NC_MAX_NAME+1];
+    err = nc_inq_dimname(ncid, dimId, dimName);
+    checkErr(err);
+    dimNames.push_back(dimName);
+  }
+  return dimNames;
+}
+
 template<class T>
 HostWrite<T> readArray(int ncid, const std::string name, const size_t len) {
   int arrId;
   int err = nc_inq_varid(ncid, name.c_str(), &arrId);
   checkErr(err);
+  //the variable must fit exactly in the buffer; nc_get_var reads all of it
+  int ndims;
+  err = nc_inq_varndims(ncid, arrId, &ndims);
+  checkErr(err);
+  std::vector<int> dimIds(ndims);
+  err = nc_inq_vardimid(ncid, arrId, dimIds.data());
+  checkErr(err);
+  size_t varLen = 1;
+  for(auto dimId : dimIds) {
+    size_t dimLen;
+    err = nc_inq_dimlen(ncid, dimId, &dimLen);
+    checkErr(err);
+    varLen *= dimLen;
+  }
+  if(varLen != len) {
+    Omega_h_fail("variable %s has %zu entries, expected %zu\n",
+        name.c_str(), varLen, len);
+  }
   auto arr = HostWrite<T>(len);
   err = nc_get_var(ncid, arrId, arr.data());
+  checkErr(err);
   return arr;
 }
 
@@ -114,6 +156,27 @@ void copySubArray(T& src, T& dest,
   }
 }
 
+//return the indices of the primal vertices that form valid dual triangles
+std::vector<size_t> getValidPrimalVertices(HostWrite<LO>& mpasConn, const size_t nPrimalVtx) {
+  OMEGA_H_CHECK(nPrimalVtx*3 == mpasConn.size());
+  std::vector<size_t> valid;
+  for(size_t i=0; i<nPrimalVtx; i++) {
+    if( ! anyZeros(mpasConn, i*3, (i+1)*3) )
+      valid.push_back(i);
+  }
+  return valid;
+}
+
+//keep the field values of the primal vertices that form dual triangles
+template <class T>
+HostWrite<T> filterToElems(HostWrite<T>& primalVtxVals,
+    const std::vector<size_t>& validPrimalVtx) {
+  HostWrite<T> elmVals(validPrimalVtx.size());
+  for(size_t i=0; i<validPrimalVtx.size(); i++)
+    elmVals[i] = primalVtxVals[validPrimalVtx[i]];
+  return elmVals;
+}
+
 HostWrite<LO> createElemConnectivity(HostWrite<LO>& mpasConn, const size_t nPrimalVtx) {
   OMEGA_H_CHECK(nPrimalVtx*3 == mpasConn.size());
   //Primal vertices that don't bound three primal cells
@@ -145,39 +208,62 @@ HostWrite<LO> createElemConnectivity(HostWrite<LO>& mpasConn, const size_t nPrim
 }
 
 void read_internal(int ncid, bool useCartesianCoords,
-    const FieldMap& vtxFieldNames, Mesh* mesh) {
+    const FieldMap& fieldNames, Mesh* mesh) {
   const size_t dim = 2;
   const size_t nCells = readDimension(ncid, "nCells");
   const size_t nVertices = readDimension(ncid, "nVertices");
   auto coords = createCoordinates(ncid, useCartesianCoords, dim, nCells);
   printf("primal cells verts: %u %u\n", nCells, nVertices);
   auto cellsOnVertices = readArray<LO>(ncid, "cellsOnVertex", nVertices*3);
-  std::map<std::string, HostWrite<Real> > fieldValsReal;
-  std::map<std::string, HostWrite<LO> > fieldValsInt;
-  for(auto& [name,type] : vtxFieldNames) { //primal (polygonal) cell = dual (triangle) vertex
+  //primal (polygonal) cell = dual (triangle) vertex
+  //primal vertex = dual triangle
+  std::map<std::string, HostWrite<Real> > vtxFieldValsReal, elmFieldValsReal;
+  std::map<std::string, HostWrite<LO> > vtxFieldValsInt, elmFieldValsInt;
+  for(auto& [name,type] : fieldNames) {
+    const auto dimNames = readVarDimNames(ncid, name);
+    const auto entDim = dimNames.empty() ? std::string() : dimNames.back();
+    bool isVtx;
+    size_t len;
+    if(entDim == "nCells") {
+      isVtx = true;
+      len = nCells;
+    } else if(entDim == "nVertices") {
+      isVtx = false;
+      len = nVertices;
+    } else {
+      Omega_h_fail("field %s must be defined on nCells or nVertices\n", name.c_str());
+    }
     if(type == real) {
-      fieldValsReal[name] = readArray<Real>(ncid, name, nCells);
+      auto& vals = isVtx ? vtxFieldValsReal : elmFieldValsReal;
+      vals[name] = readArray<Real>(ncid, name, len);
     } else if(type == integer) {
-      fieldValsInt[name] = readArray<LO>(ncid, name, nCells);
+      auto& vals = isVtx ? vtxFieldValsInt : elmFieldValsInt;
+      vals[name] = readArray<LO>(ncid, name, len);
     } else {
       Omega_h_fail("Unrecognized field type!\n");
     }
   }
+  const auto validPrimalVtx = getValidPrimalVertices(cellsOnVertices, nVertices);
   auto elm2vtx = createElemConnectivity(cellsOnVertices, nVertices);
   Read<LO> elm2vtx_d(elm2vtx.write());
   Read<Real> coords_d(coords.write());
   build_from_elems_and_coords(mesh, OMEGA_H_SIMPLEX, dim, elm2vtx_d, coords_d);
-  for(auto& [name,vals] : fieldValsReal)
+  OMEGA_H_CHECK(static_cast<size_t>(mesh->nelems()) == validPrimalVtx.size());
+  for(auto& [name,vals] : vtxFieldValsReal)
     mesh->add_tag<Real>(OMEGA_H_VERT, name, 1, vals.write());
-  for(auto& [name,vals] : fieldValsInt)
+  for(auto& [name,vals] : vtxFieldValsInt)
     mesh->add_tag<LO>(OMEGA_H_VERT, name, 1, vals.write());
+  for(auto& [name,vals] : elmFieldValsReal)
+    mesh->add_tag<Real>(mesh->dim(), name, 1, filterToElems(vals, validPrimalVtx).write());
+  for(auto& [name,vals] : elmFieldValsInt)
+    mesh->add_tag<LO>(mesh->dim(), name, 1, filterToElems(vals, validPrimalVtx).write());
 }
 
-Mesh read(int ncid, const FieldMap& vtxFieldList, CommPtr comm) {
+Mesh read(int ncid, const FieldMap& mpasFieldList, CommPtr comm) {
   auto mesh = Mesh(comm->library());
   bool useCartesianCoords = true;
   if (comm->rank() == 0) {
-    read_internal(ncid, useCartesianCoords, vtxFieldList, &mesh);
+    read_internal(ncid, useCartesianCoords, mpasFieldList, &mesh);
   }
   fprintf(stderr, "done read\n");
   mesh.set_comm(comm);
@@ -185,25 +271,25 @@ Mesh read(int ncid, const FieldMap& vtxFieldList, CommPtr comm) {
   return mesh;
 }
 
-Mesh read(filesystem::path const& filename, const FieldMap& vtxFieldList, CommPtr comm) {
+Mesh read(filesystem::path const& filename, const FieldMap& mpasFieldList, CommPtr comm) {
   int retval;
   int ncid;
   retval = nc_open(filename.c_str(), NC_NOWRITE, &ncid);
   checkErr(retval);
-  auto mesh = mpas::read(ncid, vtxFieldList, comm);
+  auto mesh = mpas::read(ncid, mpasFieldList, comm);
   retval = nc_close(ncid);
   checkErr(retval);
   return mesh;
 }
 
-Mesh read(filesystem::path const& filename, filesystem::path const& vtxFieldListFile, CommPtr comm) {
-  const auto vtxFieldList = readVtxFieldList(vtxFieldListFile);
-  return mpas::read(filename, vtxFieldList, comm);
+Mesh read(filesystem::path const& filename, filesystem::path const& mpasFieldListFile, CommPtr comm) {
+  const auto mpasFieldList = readMpasFieldList(mpasFieldListFile);
+  return mpas::read(filename, mpasFieldList, comm);
 }
 
 Mesh read(filesystem::path const& filename, CommPtr comm) {
-  const FieldMap vtxFieldList;
-  return mpas::read(filename, vtxFieldList, comm);
+  const FieldMap mpasFieldList;
+  return mpas::read(filename, mpasFieldList, comm);
 }
 
 #endif  // OMEGA_H_USE_MPAS

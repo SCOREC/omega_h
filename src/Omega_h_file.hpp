@@ -265,8 +265,8 @@ void write(filesystem::path const& basename, Mesh* mesh);
 namespace mpas {
 enum FieldType { integer, real };
 typedef std::map<std::string, FieldType> FieldMap;
-Mesh read(filesystem::path const& filename, const FieldMap& vtxFieldList, CommPtr comm);
-Mesh read(filesystem::path const& filename, filesystem::path const& vtxFieldListFile, CommPtr comm);
+Mesh read(filesystem::path const& filename, const FieldMap& mpasFieldList, CommPtr comm);
+Mesh read(filesystem::path const& filename, filesystem::path const& mpasFieldListFile, CommPtr comm);
 Mesh read(filesystem::path const& filename, CommPtr comm);
 }
 
