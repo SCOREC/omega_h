@@ -22,6 +22,7 @@ namespace Omega_h {
 namespace mpas {
 
 FieldMap readVtxFieldList(Omega_h::filesystem::path const& filename) {
+  //TODO read from file
   return {
     {real, "observedSurfaceVelocityX"},
     {real, "observedSurfaceVelocityY"},
