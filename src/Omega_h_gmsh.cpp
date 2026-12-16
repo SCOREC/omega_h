@@ -219,6 +219,14 @@ static void read_internal_entities_section(Mesh& mesh, Real format,
   }
 }
 
+template <class GetCoordinate>
+Int infer_space_dim(Int topo_dim, LO nverts, GetCoordinate coordinate) {
+  for (Int d = 2; d >= topo_dim; --d)
+    for (LO v = 0; v < nverts; ++v)
+      if (coordinate(v, d) != 0.0) return d + 1;
+  return topo_dim;
+}
+
 void read_internal(std::istream& stream, Mesh* mesh) {
   seek_line(stream, "$MeshFormat");
   Real format;
@@ -239,6 +247,13 @@ void read_internal(std::istream& stream, Mesh* mesh) {
     }
   }
   OMEGA_H_CHECK(data_size == sizeof(Real));
+  Int declared_dim = 0;
+  if (seek_optional_section(stream, "$Omega_hSpatialDimension")) {
+    stream >> declared_dim;
+    if (!stream || declared_dim < 1 || declared_dim > 3)
+      Omega_h_fail("gmsh::read: invalid spatial dimension metadata\n");
+    seek_line(stream, "$EndOmega_hSpatialDimension");
+  }
   std::vector<std::string> physical_names;
   if (seek_optional_section(stream, "$PhysicalNames")) {
     Int num_physicals;
@@ -422,7 +437,7 @@ void read_internal(std::istream& stream, Mesh* mesh) {
           binary::read_value(stream, physical, needs_swapping);
           binary::read_value(stream, elementary, needs_swapping);
           ent_class_ids[dim].push_back(elementary);
-          if (physical != 0) {
+          if (physical > 0) {
             ent2physical[dim].emplace(elementary, physical);
           }
           for (Int k = 2; k < ntags; ++k) {
@@ -451,7 +466,7 @@ void read_internal(std::istream& stream, Mesh* mesh) {
         Int physical, elementary;
         stream >> physical >> elementary;
         ent_class_ids[dim].push_back(elementary);
-        if (physical != 0) {
+        if (physical > 0) {
           ent2physical[dim].emplace(elementary, physical);
         }
         Int tag;
@@ -490,38 +505,18 @@ void read_internal(std::istream& stream, Mesh* mesh) {
     Omega_h_fail("There were no Elements of dimension higher than zero!\n");
   }
 
-  // Check that 2D meshes lie on the XY plane via bounding box extents.
-  // omega_h only keeps x and y for 2D.
-  if (max_dim == 2) {
-    OMEGA_H_CHECK(!node_coords.empty());
-    Vector<3> bbox_min = node_coords[0];
-    Vector<3> bbox_max = node_coords[0];
-    for (const auto& coords : node_coords) {
-      for (Int j = 0; j < 3; ++j) {
-        bbox_min[j] = std::min(bbox_min[j], coords[j]);
-        bbox_max[j] = std::max(bbox_max[j], coords[j]);
-      }
-    }
-    Vector<3> extent;
-    for (Int j = 0; j < 3; ++j) {
-      extent[j] = bbox_max[j] - bbox_min[j];
-    }
-    Real tol = 1e-12 * std::max(extent[0], extent[1]);
-    if (extent[2] > tol) {
-      Omega_h_fail(
-          "2D meshes must lie on the XY plane, but the bounding box has "
-          "non-zero extent in Z: [z_extent=%e]\n", extent[2]);
-    }
-    OMEGA_H_CHECK_PRINTF(extent[0] > tol,
-        "Bounding box has zero extent in X: [x_extent=%e]\n", extent[0]);
-    OMEGA_H_CHECK_PRINTF(extent[1] > tol,
-        "Bounding box has zero extent in Y: [y_extent=%e]\n", extent[1]);
+  auto space_dim = infer_space_dim(max_dim, nnodes, [&](LO v, Int d) {
+    return node_coords[static_cast<std::size_t>(v)][d];
+  });
+  if (declared_dim != 0) {
+    if (declared_dim < space_dim)
+      Omega_h_fail("gmsh::read: spatial dimension metadata conflicts with coordinates or elements\n");
+    space_dim = declared_dim;
   }
-
-  HostWrite<Real> host_coords(nnodes * max_dim);
+  HostWrite<Real> host_coords(nnodes * space_dim);
   for (LO i = 0; i < nnodes; ++i) {
-    for (Int j = 0; j < max_dim; ++j) {
-      host_coords[i * max_dim + j] =
+    for (Int j = 0; j < space_dim; ++j) {
+      host_coords[i * space_dim + j] =
           node_coords[static_cast<std::size_t>(i)][j];
     }
   }
@@ -539,8 +534,12 @@ void read_internal(std::istream& stream, Mesh* mesh) {
     }
     auto eqv2v = Read<LO>(host_ev2v.write());
     if (ent_dim == max_dim) {
-      build_from_elems_and_coords(
-          mesh, family, max_dim, eqv2v, host_coords.write());
+      auto coords = Reals(host_coords.write());
+      if (space_dim == max_dim)
+        build_from_elems_and_coords(mesh, family, max_dim, eqv2v, coords);
+      else
+        build_embedded_from_elems_and_coords(mesh, family, max_dim, space_dim,
+            eqv2v, coords);
     }
     classify_equal_order(mesh, ent_dim, eqv2v, host_class_id.write());
   }
@@ -551,9 +550,7 @@ void read_internal(std::istream& stream, Mesh* mesh) {
 
 Mesh read(std::istream& stream, CommPtr comm) {
   auto mesh = Mesh(comm->library());
-  if (comm->rank() == 0) {
-    read_internal(stream, &mesh);
-  }
+  if (comm->rank() == 0) read_internal(stream, &mesh);
   mesh.set_comm(comm);
   mesh.balance();
   return mesh;
@@ -667,6 +664,11 @@ Mesh read_parallel(filesystem::path filename, CommPtr comm) {
     Omega_h_fail("There were no Elements of dimension higher than zero!\n");
   }
 
+  auto local_space_dim = infer_space_dim(max_dim, nnodes, [&](LO v, Int d) {
+    return node_coords[static_cast<std::size_t>(v) * 3 + d];
+  });
+  auto space_dim = comm->allreduce(local_space_dim, OMEGA_H_MAX);
+
   // function to decrement the values of container given in parameter
   // by the minimum value of the container across all ranks
   auto shift_container_values = [&](auto& container) {
@@ -684,10 +686,10 @@ Mesh read_parallel(filesystem::path filename, CommPtr comm) {
   // shift vertices global identifiers so that they start at 0
   shift_container_values(h_vert_globals_w);
 
-  HostWrite<Real> host_coords(nnodes * max_dim);
+  HostWrite<Real> host_coords(nnodes * space_dim);
   for (LO local_index = 0; local_index < nnodes; ++local_index) {
-    for (LO j = 0; j < max_dim; ++j) {
-      host_coords[local_index * max_dim + j] =
+    for (LO j = 0; j < space_dim; ++j) {
+      host_coords[local_index * space_dim + j] =
           node_coords[static_cast<std::size_t>(local_index * 3 + j)];
     }
   }
@@ -721,7 +723,7 @@ Mesh read_parallel(filesystem::path filename, CommPtr comm) {
       mesh.set_comm(comm);
       mesh.set_parting(OMEGA_H_ELEM_BASED);
       mesh.set_family(family);
-      mesh.set_dim(ent_dim);
+      mesh.set_dim(ent_dim, space_dim);
       build_verts_from_globals(&mesh, vert_globals_w);
       // build_ents_from_elems2verts(&mesh, eqv2v, vert_globals, elem_globals);
       for (Int mdim = 1; mdim < ent_dim; ++mdim) {
@@ -745,11 +747,13 @@ Mesh read_parallel(filesystem::path filename, CommPtr comm) {
 #endif  // OMEGA_H_USE_GMSH
 
 void write(std::ostream& stream, Mesh* mesh) {
-  require_same_tdim_sdim(*mesh);
   OMEGA_H_CHECK(mesh->comm()->size() == 1);
   stream << "$MeshFormat\n";
   stream << "2.2 0 " << sizeof(Real) << '\n';
   stream << "$EndMeshFormat\n";
+  if (mesh->dim() != mesh->topo_dim())
+    stream << "$Omega_hSpatialDimension\n" << mesh->dim()
+           << "\n$EndOmega_hSpatialDimension\n";
   stream << "$Nodes\n";
   auto nverts = mesh->nverts();
   stream << nverts << '\n';
@@ -760,8 +764,8 @@ void write(std::ostream& stream, Mesh* mesh) {
   stream << std::scientific << std::setprecision(17);
   for (LO i = 0; i < nverts; ++i) {
     stream << (i + 1);
-    for (Int j = 0; j < dim; ++j) stream << ' ' << h_coords(i, j);
-    for (Int j = dim; j < 3; ++j) stream << " 0";
+    for (Int j = 0; j < mesh->dim(); ++j) stream << ' ' << h_coords(i, j);
+    for (Int j = mesh->dim(); j < 3; ++j) stream << " 0";
     stream << '\n';
   }
   stream << "$EndNodes\n";
@@ -783,7 +787,8 @@ void write(std::ostream& stream, Mesh* mesh) {
     auto nents = mesh->nents(ent_dim);
     auto d_class_ids = mesh->get_array<ClassId>(ent_dim, "class_id");
     auto d_class_dims = mesh->get_array<Byte>(ent_dim, "class_dim");
-    auto d_ents2verts = mesh->ask_verts_of(ent_dim);
+    auto d_ents2verts = ent_dim == VERT ? LOs(nents, 0, 1)
+                                       : mesh->ask_verts_of(ent_dim);
     auto h_class_ids = HostRead<ClassId>(d_class_ids);
     auto h_class_dims = HostRead<Byte>(d_class_dims);
     auto h_ents2verts = HostRead<LO>(d_ents2verts);
@@ -794,7 +799,7 @@ void write(std::ostream& stream, Mesh* mesh) {
       stream << ' ' << gmsh_type(family, ent_dim);
       stream << " 2";
       auto class_id = h_class_ids[i];
-      stream << ' ' << class_id << ' ' << class_id;
+      stream << ' ' << max2(class_id, ClassId(0)) << ' ' << class_id;
       for (Int j = 0; j < deg; ++j) {
         stream << ' ' << (h_ents2verts[i * deg + j] + 1);
       }
@@ -812,8 +817,9 @@ void write(filesystem::path const& filepath, Mesh* mesh) {
 #ifdef OMEGA_H_USE_GMSH
 
 void write_parallel(filesystem::path const& filename, Mesh& mesh) {
-  require_same_tdim_sdim(mesh);
   const auto dim = mesh.topo_dim();
+  if (mesh.family() != OMEGA_H_SIMPLEX)
+    Omega_h_fail("gmsh::write_parallel: expected a simplex mesh\n");
   const auto nnodes = mesh.nverts();
   const auto globals_v = mesh.globals(VERT);
   const auto h_globals_v = HostRead<GO>(globals_v);
@@ -828,7 +834,7 @@ void write_parallel(filesystem::path const& filename, Mesh& mesh) {
     node_tags[static_cast<std::size_t>(local_index)] =
         static_cast<size_t>(h_globals_v[local_index]) + 1;
     // cleaner to use gather_vector on coords
-    for (LO j = 0; j < dim; ++j) {
+    for (LO j = 0; j < mesh.dim(); ++j) {
       node_coords[static_cast<std::size_t>(local_index * gmsh_dims + j)] =
           h_coords(local_index, j);
     }
@@ -858,7 +864,7 @@ void write_parallel(filesystem::path const& filename, Mesh& mesh) {
   ::gmsh::model::addDiscreteEntity(dim, 1);
   ::gmsh::model::mesh::addNodes(dim, 1, node_tags, node_coords);
   ::gmsh::model::mesh::addElementsByType(
-      1, dim == 2 ? 2 : 4, element_tags, ent_nodes);
+      1, gmsh_type(mesh.family(), dim), element_tags, ent_nodes);
   std::ostringstream partFilename;
   partFilename << filename << '_' << mesh.comm()->rank() + 1 << ".msh";
   ::gmsh::write(partFilename.str());

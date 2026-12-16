@@ -642,7 +642,7 @@ void Mesh::set_parting(Omega_h_Parting parting_in, bool verbose) {
 /* this is a member function mainly because it
    modifies the RIB hints */
 void Mesh::balance(bool predictive) {
-  require_same_tdim_sdim(*this);
+  if (predictive) require_same_tdim_sdim(*this);
   OMEGA_H_TIME_FUNCTION;
   if (comm_->size() == 1) return;
   set_parting(OMEGA_H_ELEM_BASED);
@@ -721,7 +721,6 @@ void Mesh::swap_root_owner(Int dim) {
 }
 
 void Mesh::balance(Reals weights) {
-  require_same_tdim_sdim(*this);
   OMEGA_H_TIME_FUNCTION;
   if (comm_->size() == 1) return;
   set_parting(OMEGA_H_ELEM_BASED);

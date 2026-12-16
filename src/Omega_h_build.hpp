@@ -15,12 +15,22 @@ void build_verts_from_globals(Mesh* mesh, GOs vert_globals);
 // called first
 void build_ents_from_elems2verts(
     Mesh* mesh, LOs ev2v, GOs vert_globals, GOs elem_globals = GOs());
+// Set reorder to false when the caller still needs to attach input-ordered tags.
+void build_ents_from_elems2verts(
+    Mesh* mesh, LOs ev2v, GOs vert_globals, GOs elem_globals, bool reorder);
 void build_from_elems2verts(Mesh* mesh, CommPtr comm, Omega_h_Family, Int edim,
     LOs ev2v, Read<GO> vert_globals);
 void build_from_elems2verts(
     Mesh* mesh, Omega_h_Family family, Int edim, LOs ev2v, LO nverts);
 void build_from_elems_and_coords(
     Mesh* mesh, Omega_h_Family family, Int edim, LOs ev2v, Reals coords);
+// Build a mesh whose elements have lower dimension than its coordinates.
+void build_embedded_from_elems_and_coords(Mesh* mesh, Omega_h_Family family,
+    Int topo_dim, Int space_dim, LOs ev2v, Reals coords);
+// Collective. Coordinates and globals use the same local vertex order.
+void build_embedded_from_elems_and_coords(Mesh* mesh, CommPtr comm,
+    Omega_h_Family family, Int topo_dim, Int space_dim, LOs ev2v,
+    GOs vert_globals, Reals coords);
 Mesh build_box(CommPtr comm, Omega_h_Family family, Real x, Real y, Real z,
     LO nx, LO ny, LO nz, bool symmetric = false);
 void build_box_internal(Mesh* mesh, Omega_h_Family family, Real x, Real y,

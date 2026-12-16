@@ -19,6 +19,7 @@
 #include "Omega_h_file.hpp"
 #include "Omega_h_for.hpp"
 #include "Omega_h_mesh.hpp"
+#include "Omega_h_metric.hpp"
 #include "Omega_h_mixedMesh.hpp"
 #include "Omega_h_tag.hpp"
 #include "Omega_h_xml_lite.hpp"
@@ -124,7 +125,8 @@ void describe_array(std::ostream& stream, std::string const& name, Int ncomps,
 }
 
 static bool read_array_start_tag(std::istream& stream, Omega_h_Type* type_out,
-    std::string* name_out, Int* ncomps_out, ArrayType* array_type) {
+    std::string* name_out, Int* ncomps_out, ArrayType* array_type,
+    Int* original_ncomps_out) {
   auto st = xml_lite::read_tag(stream);
   if (st.elem_name != "DataArray" || st.type != xml_lite::Tag::START) {
     OMEGA_H_CHECK(st.type == xml_lite::Tag::END);
@@ -141,6 +143,9 @@ static bool read_array_start_tag(std::istream& stream, Omega_h_Type* type_out,
     *type_out = OMEGA_H_F64;
   *name_out = st.attribs["Name"];
   *ncomps_out = std::stoi(st.attribs["NumberOfComponents"]);
+  auto original_ncomps = st.attribs.find("Omega_hOriginalComponents");
+  *original_ncomps_out = original_ncomps == st.attribs.end() ? 0
+      : std::stoi(original_ncomps->second);
   OMEGA_H_CHECK(st.attribs["format"] == "binary");
   if (st.attribs.count("ArrayType")) {
     auto at_name = st.attribs["ArrayType"];
@@ -154,8 +159,9 @@ static bool read_array_start_tag(std::istream& stream, Omega_h_Type* type_out,
 }
 
 template <typename T_osh, typename T_vtk>
-void write_array(std::ostream& stream, std::string const& name, Int ncomps,
-    Read<T_osh> array, bool compress, ArrayType array_type) {
+static void write_array_impl(std::ostream& stream, std::string const& name,
+    Int ncomps, Read<T_osh> array, bool compress, ArrayType array_type,
+    Int original_ncomps = 0) {
   OMEGA_H_TIME_FUNCTION;
   if (!(array.exists())) {
     Omega_h_fail("vtk::write_array: \"%s\" doesn't exist\n", name.c_str());
@@ -163,6 +169,8 @@ void write_array(std::ostream& stream, std::string const& name, Int ncomps,
   begin_code("header");
   stream << "<DataArray ";
   describe_array<T_vtk>(stream, name, ncomps, array_type);
+  if (original_ncomps > 0)
+    stream << " Omega_hOriginalComponents=\"" << original_ncomps << "\"";
   stream << ">\n";
   end_code();
   HostRead<T_osh> uncompressed(array);
@@ -208,6 +216,12 @@ void write_array(std::ostream& stream, std::string const& name, Int ncomps,
   begin_code("footer");
   stream << "</DataArray>\n";
   end_code();
+}
+
+template <typename T_osh, typename T_vtk>
+void write_array(std::ostream& stream, std::string const& name, Int ncomps,
+    Read<T_osh> array, bool compress, ArrayType array_type) {
+  write_array_impl<T_osh, T_vtk>(stream, name, ncomps, array, compress, array_type);
 }
 
 template <typename T>
@@ -294,9 +308,12 @@ void write_tag_impl<Real>(
   // removed in recent versions of ParaView (at least >=6.0.0).
   // Older versions of Omega_h (<= v10.10.0) added a 3rd zero component 
   // to fields with 2 components.
-  if (array_type == ArrayType::SymmetricSquareMatrix && ncomps != symm_ncomps(3)) {
-    write_array(stream, name, symm_ncomps(3),
-          resize_symms(array, space_dim, 3), compress, array_type);
+  if (array_type == ArrayType::SymmetricSquareMatrix) {
+    const auto tensor_dim = ncomps == symm_ncomps(space_dim)
+        ? space_dim : get_metric_dim(ncomps);
+    if (tensor_dim != 3) array = resize_symms(array, tensor_dim, 3);
+    write_array_impl<Real, Real>(stream, name, symm_ncomps(3), array, compress,
+        array_type, ncomps);
   } else {
     write_array(stream, name, ncomps, array, compress, array_type);
   }
@@ -318,7 +335,7 @@ namespace detail {
 template <typename T>
 static void read_tag_impl(std::istream& stream, Mesh* mesh, LO size, Int ncomps,
     Int ent_dim, std::string const& name, LOs class_ids, bool needs_swapping,
-    bool is_compressed, ArrayType array_type) {
+    bool is_compressed, ArrayType array_type, Int /*original_ncomps*/) {
   auto array = read_array<T>(stream, size, needs_swapping, is_compressed);
   if (is_rc_tag(name)) {
     mesh->set_rc_from_mesh_array(ent_dim, ncomps, class_ids, name, array);
@@ -329,13 +346,18 @@ static void read_tag_impl(std::istream& stream, Mesh* mesh, LO size, Int ncomps,
 template <>
 void read_tag_impl<Real>(std::istream& stream, Mesh* mesh, LO size, Int ncomps,
     Int ent_dim, std::string const& name, LOs class_ids, bool needs_swapping,
-    bool is_compressed, ArrayType array_type) {
+    bool is_compressed, ArrayType array_type, Int original_ncomps) {
   auto array = read_array<Real>(stream, size, needs_swapping, is_compressed);
   // special case for reading real tags only
   // undo the resizes done in write_tag()
   if (array_type == ArrayType::SymmetricSquareMatrix) {
-    array = resize_symms(array, 3, mesh->topo_dim());
-    ncomps = symm_ncomps(mesh->topo_dim());
+    auto const stored_dim = get_metric_dim(ncomps);
+    auto const tensor_dim = original_ncomps == 0
+        ? min2(stored_dim, mesh->dim()) : get_metric_dim(original_ncomps);
+    if (tensor_dim > stored_dim)
+      Omega_h_fail("vtk::read: invalid original component count for tensor %s\n", name.c_str());
+    if (tensor_dim != stored_dim) array = resize_symms(array, stored_dim, tensor_dim);
+    ncomps = symm_ncomps(tensor_dim);
   }
   if (is_rc_tag(name)) {
     mesh->set_rc_from_mesh_array(ent_dim, ncomps, class_ids, name, array);
@@ -351,8 +373,10 @@ static bool read_tag(std::istream& stream, Mesh* mesh, Int ent_dim,
   Omega_h_Type type = OMEGA_H_I8;
   std::string name;
   Int ncomps = -1;
+  Int original_ncomps;
   ArrayType array_type = ArrayType::VectorND;
-  if (!read_array_start_tag(stream, &type, &name, &ncomps, &array_type)) {
+  if (!read_array_start_tag(stream, &type, &name, &ncomps, &array_type,
+          &original_ncomps)) {
     return false;
   }
   auto class_ids = LOs();
@@ -364,7 +388,7 @@ static bool read_tag(std::istream& stream, Mesh* mesh, Int ent_dim,
   auto size = mesh->nents(ent_dim) * ncomps;
   apply_to_omega_h_types(type, [&](auto t) {
     detail::read_tag_impl<decltype(t)>(stream, mesh, size, ncomps, ent_dim,
-        name, class_ids, needs_swapping, is_compressed, array_type);
+        name, class_ids, needs_swapping, is_compressed, array_type, original_ncomps);
   });
   auto et = xml_lite::read_tag(stream);
   OMEGA_H_CHECK(et.elem_name == "DataArray");
@@ -455,7 +479,10 @@ static void read_vtkfile_vtu_start_tag(
 static void write_piece_start_tag(
     std::ostream& stream, Mesh const* mesh, Int cell_dim) {
   stream << "<Piece NumberOfPoints=\"" << mesh->nverts() << "\"";
-  stream << " NumberOfCells=\"" << mesh->nents(cell_dim) << "\">\n";
+  stream << " NumberOfCells=\"" << mesh->nents(cell_dim) << "\"";
+  if (mesh->dim() != cell_dim)
+    stream << " Omega_hSpatialDimension=\"" << mesh->dim() << "\"";
+  stream << ">\n";
 }
 
 static void write_piece_start_tag_mix(
@@ -471,11 +498,17 @@ static void write_piece_start_tag_mix(
 }
 
 static void read_piece_start_tag(
-    std::istream& stream, LO* nverts_out, LO* ncells_out) {
+    std::istream& stream, LO* nverts_out, LO* ncells_out, Int* space_dim_out) {
   auto st = xml_lite::read_tag(stream);
   OMEGA_H_CHECK(st.elem_name == "Piece");
   *nverts_out = std::stoi(st.attribs["NumberOfPoints"]);
   *ncells_out = std::stoi(st.attribs["NumberOfCells"]);
+  auto declared_dim = st.attribs.find("Omega_hSpatialDimension");
+  *space_dim_out = 0;
+  if (declared_dim != st.attribs.end()) {
+    auto const& value = declared_dim->second;
+    *space_dim_out = value == "2" ? 2 : value == "3" ? 3 : -1;
+  }
 }
 
 static void write_connectivity(
@@ -764,7 +797,6 @@ void write_vtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
     TagSet const& tags, bool compress) {
   OMEGA_H_TIME_FUNCTION;
   default_dim(mesh->topo_dim(), &cell_dim);
-  require_same_tdim_sdim(*mesh);
   verify_vtk_tagset(mesh, cell_dim, tags);
   write_vtkfile_vtu_start_tag(stream, compress);
   stream << "<UnstructuredGrid>\n";
@@ -780,7 +812,7 @@ void write_vtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
   stream << "<PointData>\n";
   /* globals go first so read_vtu() knows where to find them */
   if (mesh->has_tag(VERT, "global") && tags[VERT].count("global")) {
-    write_tag(stream, mesh->get_tag<GO>(VERT, "global"), mesh->topo_dim(), VERT,
+    write_tag(stream, mesh->get_tag<GO>(VERT, "global"), mesh->dim(), VERT,
         compress);
   }
   write_locals_and_owners(stream, mesh, VERT, tags, compress);
@@ -788,7 +820,7 @@ void write_vtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
     auto tag = mesh->get_tag(VERT, i);
     if (tag->name() != "coordinates" && tag->name() != "global" &&
         tags[VERT].count(tag->name())) {
-      write_tag(stream, tag, mesh->topo_dim(), VERT, compress);
+      write_tag(stream, tag, mesh->dim(), VERT, compress);
     }
   }
   stream << "</PointData>\n";
@@ -796,7 +828,7 @@ void write_vtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
   /* globals go first so read_vtu() knows where to find them */
   if (mesh->has_tag(cell_dim, "global") &&
       tags[size_t(cell_dim)].count("global")) {
-    write_tag(stream, mesh->get_tag<GO>(cell_dim, "global"), mesh->topo_dim(),
+    write_tag(stream, mesh->get_tag<GO>(cell_dim, "global"), mesh->dim(),
         cell_dim, compress);
   }
   write_locals_and_owners(stream, mesh, cell_dim, tags, compress);
@@ -806,7 +838,7 @@ void write_vtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
   for (Int i = 0; i < mesh->ntags(cell_dim); ++i) {
     auto tag = mesh->get_tag(cell_dim, i);
     if (tag->name() != "global" && tags[size_t(cell_dim)].count(tag->name())) {
-      write_tag(stream, tag, mesh->topo_dim(), cell_dim, compress);
+      write_tag(stream, tag, mesh->dim(), cell_dim, compress);
     }
   }
   stream << "</CellData>\n";
@@ -926,7 +958,8 @@ void read_vtu_ents(std::istream& stream, Mesh* mesh) {
   auto tag1 = xml_lite::read_tag(stream);
   OMEGA_H_CHECK(tag1.elem_name == "UnstructuredGrid");
   LO nverts, ncells;
-  read_piece_start_tag(stream, &nverts, &ncells);
+  Int declared_dim;
+  read_piece_start_tag(stream, &nverts, &ncells, &declared_dim);
   auto tag2 = xml_lite::read_tag(stream);
   OMEGA_H_CHECK(tag2.elem_name == "Cells");
   auto comm = mesh->comm();
@@ -935,15 +968,31 @@ void read_vtu_ents(std::istream& stream, Mesh* mesh) {
   LOs ev2v;
   read_connectivity(stream, comm, ncells, needs_swapping, is_compressed,
       &family, &dim, &ev2v);
-  mesh->set_family(family);
-  mesh->set_dim(dim);
   auto tag3 = xml_lite::read_tag(stream);
   OMEGA_H_CHECK(tag3.elem_name == "Cells");
   auto tag4 = xml_lite::read_tag(stream);
   OMEGA_H_CHECK(tag4.elem_name == "Points");
   auto coords = read_known_array<Real>(
       stream, "coordinates", nverts, 3, needs_swapping, is_compressed);
-  if (dim < 3) coords = resize_vectors(coords, 3, dim);
+  auto inferred_dim = dim;
+  if (dim < 3) {
+    auto xyz = make_coords_view<3>(coords);
+    Write<I8> vertex_dims(nverts);
+    parallel_for(nverts, OMEGA_H_LAMBDA(LO v) {
+      auto vertex_dim = I8(dim);
+      for (Int d = dim; d < 3; ++d)
+        if (xyz(v, d) != 0.0) vertex_dim = I8(d + 1);
+      vertex_dims[v] = vertex_dim;
+    }, "vtk_check_coordinate_dimension");
+    inferred_dim = max2(dim, Int(get_max(comm, read(vertex_dims))));
+  }
+  auto const space_dim = max2(inferred_dim, comm->allreduce(declared_dim, OMEGA_H_MAX));
+  if (!comm->reduce_and(declared_dim >= 0 &&
+          (declared_dim == 0 || declared_dim == space_dim)))
+    Omega_h_fail("vtk::read: spatial dimension metadata conflicts with coordinates or other pieces\n");
+  if (space_dim < 3) coords = resize_vectors(coords, 3, space_dim);
+  mesh->set_family(family);
+  mesh->set_dim(dim, space_dim);
   auto tag5 = xml_lite::read_tag(stream);
   OMEGA_H_CHECK(tag5.elem_name == "Points");
   auto tag6 = xml_lite::read_tag(stream);
@@ -956,7 +1005,7 @@ void read_vtu_ents(std::istream& stream, Mesh* mesh) {
     vert_globals = Read<GO>(nverts, 0, 1);
   }
   build_verts_from_globals(mesh, vert_globals);
-  mesh->add_tag(VERT, "coordinates", dim, coords, true);
+  mesh->add_tag(VERT, "coordinates", space_dim, coords, true);
   while (read_tag(stream, mesh, VERT, needs_swapping, is_compressed))
     ;
   mesh->remove_tag(VERT, "local");
@@ -970,11 +1019,12 @@ void read_vtu_ents(std::istream& stream, Mesh* mesh) {
   } else {
     elem_globals = Read<GO>(ncells, 0, 1);
   }
-  build_ents_from_elems2verts(mesh, ev2v, vert_globals, elem_globals);
+  build_ents_from_elems2verts(mesh, ev2v, vert_globals, elem_globals, false);
   while (read_tag(stream, mesh, dim, needs_swapping, is_compressed))
     ;
   mesh->remove_tag(dim, "local");
   mesh->remove_tag(dim, "owner");
+  if (!comm->reduce_and(is_sorted(vert_globals))) reorder_by_globals(mesh);
   auto tag8 = xml_lite::read_tag(stream);
   OMEGA_H_CHECK(tag8.elem_name == "Piece");
   auto tag9 = xml_lite::read_tag(stream);
@@ -1024,7 +1074,7 @@ void write_pvtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
   stream << "</PPoints>\n";
   stream << "<PPointData>\n";
   if (mesh->has_tag(VERT, "global") && tags[VERT].count("global")) {
-    write_p_tag(stream, mesh->get_tag<GO>(VERT, "global"), mesh->topo_dim());
+    write_p_tag(stream, mesh->get_tag<GO>(VERT, "global"), mesh->dim());
   }
   if (tags[0].count("local")) {
     write_p_data_array2(stream, "local", 1, OMEGA_H_I32);
@@ -1036,14 +1086,14 @@ void write_pvtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
     auto tag = mesh->get_tag(VERT, i);
     if (tag->name() != "coordinates" && tag->name() != "global" &&
         tags[VERT].count(tag->name())) {
-      write_p_tag(stream, tag, mesh->topo_dim());
+      write_p_tag(stream, tag, mesh->dim());
     }
   }
   stream << "</PPointData>\n";
   stream << "<PCellData>\n";
   if (mesh->has_tag(cell_dim, "global") &&
       tags[size_t(cell_dim)].count("global")) {
-    write_p_tag(stream, mesh->get_tag<GO>(cell_dim, "global"), mesh->topo_dim());
+    write_p_tag(stream, mesh->get_tag<GO>(cell_dim, "global"), mesh->dim());
   }
   if (tags[size_t(cell_dim)].count("local")) {
     write_p_data_array2(stream, "local", 1, OMEGA_H_I32);
@@ -1058,7 +1108,7 @@ void write_pvtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
   for (Int i = 0; i < mesh->ntags(cell_dim); ++i) {
     auto tag = mesh->get_tag(cell_dim, i);
     if (tag->name() != "global" && tags[size_t(cell_dim)].count(tag->name())) {
-      write_p_tag(stream, tag, mesh->topo_dim());
+      write_p_tag(stream, tag, mesh->dim());
     }
   }
   stream << "</PCellData>\n";

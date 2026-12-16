@@ -71,7 +71,6 @@ Reals measure_ents_real_tmpl(Mesh* mesh, LOs a2e, CoordsView<sdim> coords) {
 }
 
 static Reals measure_ents_real_view(Mesh* mesh, Int ent_dim, LOs a2e, CoordsView<> coords) {
-  require_same_tdim_sdim(*mesh);
   if (ent_dim < 1 || ent_dim > mesh->topo_dim() || coords.extent(0) != mesh->nverts() ||
       coords.extent(1) != mesh->dim())
     Omega_h_fail("measure_ents_real: entity dimension or coordinate extents do not match mesh\n");
@@ -105,7 +104,6 @@ static Reals measure_edges_real_tmpl(Mesh* mesh, LOs a2e) {
 }
 
 Reals measure_edges_real(Mesh* mesh, LOs a2e) {
-  require_same_tdim_sdim(*mesh);
   return detail::dispatch_sdim_edim(mesh->dim(), EDGE, [&](auto sdim, auto) {
     return measure_edges_real_tmpl<sdim.value>(mesh, a2e);
   });

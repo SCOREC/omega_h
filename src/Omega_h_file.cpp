@@ -204,6 +204,7 @@ static void write_meta(
   write_value(stream, family, needs_swapping);
   auto dim = I8(mesh->topo_dim());
   write_value(stream, dim, needs_swapping);
+  write_value(stream, I8(mesh->dim()), needs_swapping);
   I32 comm_size = mesh->comm()->size();
   write_value(stream, comm_size, needs_swapping);
   I32 comm_rank = mesh->comm()->rank();
@@ -233,7 +234,11 @@ static void read_meta(
   }
   I8 dim;
   read_value(stream, dim, needs_swapping);
-  mesh->set_dim(Int(dim));
+  I8 sdim = dim;
+  if (version >= 12) {
+    read_value(stream, sdim, needs_swapping);
+  }
+  mesh->set_dim(Int(dim), Int(sdim));
   I32 comm_size;
   read_value(stream, comm_size, needs_swapping);
   OMEGA_H_CHECK(mesh->comm()->size() == comm_size);
@@ -393,7 +398,6 @@ static void read_sets(std::istream& stream, Mesh* mesh, bool needs_swapping) {
 }
 
 void write(std::ostream& stream, Mesh* mesh) {
-  require_same_tdim_sdim(*mesh);
   begin_code("binary::write(stream,Mesh)");
   stream.write(reinterpret_cast<const char*>(magic), sizeof(magic));
 // write_value(stream, latest_version); moved to /version at version 4
@@ -556,7 +560,6 @@ I32 read_version(filesystem::path const& path, CommPtr comm) {
 }
 
 void write(filesystem::path const& path, Mesh* mesh) {
-  require_same_tdim_sdim(*mesh);
   begin_code("binary::write(path,Mesh)");
   if (path.extension().string() != ".osh" && can_print(mesh)) {
     std::cout

@@ -68,6 +68,11 @@ void build_verts_from_globals(Mesh* mesh, GOs vert_globals) {
 
 void build_ents_from_elems2verts(
     Mesh* mesh, LOs ev2v, GOs vert_globals, GOs elem_globals) {
+  build_ents_from_elems2verts(mesh, ev2v, vert_globals, elem_globals, true);
+}
+
+void build_ents_from_elems2verts(
+    Mesh* mesh, LOs ev2v, GOs vert_globals, GOs elem_globals, bool reorder) {
   auto comm = mesh->comm();
   auto elem_dim = mesh->topo_dim();
   for (Int mdim = 1; mdim < elem_dim; ++mdim) {
@@ -75,7 +80,7 @@ void build_ents_from_elems2verts(
     add_ents2verts(mesh, mdim, mv2v, vert_globals, elem_globals);
   }
   add_ents2verts(mesh, elem_dim, ev2v, vert_globals, elem_globals);
-  if (!comm->reduce_and(is_sorted(vert_globals))) {
+  if (reorder && !comm->reduce_and(is_sorted(vert_globals))) {
     reorder_by_globals(mesh);
   }
 }
@@ -107,6 +112,35 @@ void build_from_elems_and_coords(
   auto nverts = coords.size() / edim;
   build_from_elems2verts(mesh, family, edim, ev2v, nverts);
   mesh->add_coords(coords);
+}
+
+static void check_embedded_dimensions(Int topo_dim, Int space_dim) {
+  if (topo_dim < 1 || space_dim <= topo_dim || space_dim > 3)
+    Omega_h_fail("Embedded meshes require 1 <= topological dimension (%d) < spatial dimension (%d) <= 3\n",
+        topo_dim, space_dim);
+}
+
+void build_embedded_from_elems_and_coords(Mesh* mesh, Omega_h_Family family,
+    Int topo_dim, Int space_dim, LOs ev2v, Reals coords) {
+  check_embedded_dimensions(topo_dim, space_dim);
+  auto vert_globals = GOs(coords.size() / space_dim, 0, 1);
+  build_embedded_from_elems_and_coords(mesh, mesh->library()->self(), family,
+      topo_dim, space_dim, ev2v, vert_globals, coords);
+}
+
+void build_embedded_from_elems_and_coords(Mesh* mesh, CommPtr comm,
+    Omega_h_Family family, Int topo_dim, Int space_dim, LOs ev2v,
+    GOs vert_globals, Reals coords) {
+  check_embedded_dimensions(topo_dim, space_dim);
+  auto coords_match = coords.size() % space_dim == 0 &&
+      coords.size() / space_dim == vert_globals.size();
+  if (!comm->reduce_and(coords_match))
+    Omega_h_fail("Embedded mesh coordinate count must match the number of vertices and spatial dimension (%d)\n",
+        space_dim);
+  build_mesh_vertices(mesh, comm, family, topo_dim, space_dim, vert_globals);
+  // Attach coordinates before entity construction can reorder vertices by global ID.
+  mesh->add_coords(coords);
+  build_ents_from_elems2verts(mesh, ev2v, vert_globals);
 }
 
 void build_box_internal(Mesh* mesh, Omega_h_Family family, Real x, Real y,
