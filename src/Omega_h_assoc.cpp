@@ -25,7 +25,7 @@ Int get_assoc_dim(size_t set_type, Int mesh_dim) {
 MeshSets invert(Mesh* mesh, Assoc const& geom_sets) {
   MeshSets mesh_sets;
   for (size_t set_type = 0; set_type < NSET_TYPES; ++set_type) {
-    auto ent_dim = get_assoc_dim(set_type, mesh->dim());
+    auto ent_dim = get_assoc_dim(set_type, mesh->topo_dim());
     for (auto& name_pairs : geom_sets[set_type]) {
       auto& name = name_pairs.first;
       auto& pairs = name_pairs.second;

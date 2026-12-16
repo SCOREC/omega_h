@@ -47,7 +47,7 @@ static LOs ent_order_from_vert_order(
 static void reorder_mesh_by_verts(Mesh* mesh, LOs new_verts2old_verts) {
   LOs new_ents2old_ents[4];
   new_ents2old_ents[VERT] = new_verts2old_verts;
-  for (Int ent_dim = 1; ent_dim <= mesh->dim(); ++ent_dim) {
+  for (Int ent_dim = 1; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     new_ents2old_ents[ent_dim] =
         ent_order_from_vert_order(mesh, ent_dim, new_verts2old_verts);
   }
@@ -57,10 +57,10 @@ static void reorder_mesh_by_verts(Mesh* mesh, LOs new_verts2old_verts) {
 void reorder_by_hilbert(Mesh* mesh) {
   OMEGA_H_TIME_FUNCTION;
   OMEGA_H_CHECK(mesh->comm()->size() == 1);
-  auto coords = mesh->coords();
-  LOs new_verts2old_verts = hilbert::sort_coords(coords, mesh->dim());
+  auto coords = mesh->coords_view();
+  LOs new_verts2old_verts = hilbert::sort_coords(coords);
   reorder_mesh_by_verts(mesh, new_verts2old_verts);
-  for (Int ent_dim = 0; ent_dim <= mesh->dim(); ++ent_dim) {
+  for (Int ent_dim = 0; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     mesh->remove_tag(ent_dim, "global");
     mesh->add_tag(ent_dim, "global", 1, GOs(mesh->nents(ent_dim), 0, 1));
   }
@@ -68,7 +68,7 @@ void reorder_by_hilbert(Mesh* mesh) {
 
 void reorder_by_globals(Mesh* mesh) {
   LOs new_ents2old_ents[4];
-  for (Int ent_dim = 0; ent_dim <= mesh->dim(); ++ent_dim) {
+  for (Int ent_dim = 0; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     new_ents2old_ents[ent_dim] = sort_by_keys(mesh->globals(ent_dim));
   }
   unmap_mesh(mesh, new_ents2old_ents);

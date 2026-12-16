@@ -40,12 +40,13 @@ void MetricInput::add_source(MetricSource const& src) {
 
 static Reals get_variation_metrics(
     Mesh* mesh, Real knob, Int dim, Int ncomps, Reals data) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_CHECK(data.size() == mesh->nents(dim) * ncomps);
   if (ncomps == 1) {
     if (dim == VERT) {
       auto hessians = recover_hessians(mesh, data);
       return get_hessian_metrics(mesh->dim(), hessians, knob);
-    } else if (dim == mesh->dim()) {
+    } else if (dim == mesh->topo_dim()) {
       auto vert_data = project_by_fit(mesh, data);
       auto vert_grads = recover_gradients(mesh, vert_data);
       return get_gradient_metrics(mesh->dim(), vert_grads, knob);
@@ -67,11 +68,12 @@ static Reals get_variation_metrics(
 }
 
 Reals get_variation_metrics(Mesh* mesh, std::string const& name, Real knob) {
+  require_same_tdim_sdim(*mesh);
   Int dim = -1;
   if (mesh->has_tag(VERT, name)) {
     dim = VERT;
-  } else if (mesh->has_tag(mesh->dim(), name)) {
-    dim = mesh->dim();
+  } else if (mesh->has_tag(mesh->topo_dim(), name)) {
+    dim = mesh->topo_dim();
   } else {
     Omega_h_fail("tag \"%s\" neither on elements nor nodes\n", name.c_str());
   }
@@ -82,6 +84,7 @@ Reals get_variation_metrics(Mesh* mesh, std::string const& name, Real knob) {
 }
 
 Reals get_derivative_metrics(Mesh* mesh, std::string const& name, Real knob) {
+  require_same_tdim_sdim(*mesh);
   enum {
     INVALID,
     NODAL_SCALAR,
@@ -91,6 +94,7 @@ Reals get_derivative_metrics(Mesh* mesh, std::string const& name, Real knob) {
     NODAL_HESSIAN,
   } state = INVALID;
   auto dim = mesh->dim();
+  auto topo_dim = mesh->topo_dim();
   Reals data;
   if (mesh->has_tag(VERT, name)) {
     auto tagbase = mesh->get_tagbase(VERT, name);
@@ -104,8 +108,8 @@ Reals get_derivative_metrics(Mesh* mesh, std::string const& name, Real knob) {
       }
       data = as<Real>(tagbase)->array();
     }
-  } else if (mesh->has_tag(dim, name)) {
-    auto tagbase = mesh->get_tagbase(VERT, name);
+  } else if (mesh->has_tag(topo_dim, name)) {
+    auto tagbase = mesh->get_tagbase(topo_dim, name);
     if (tagbase->type() == OMEGA_H_REAL) {
       if (tagbase->ncomps() == dim) {
         state = ELEM_GRADIENT;
@@ -138,6 +142,7 @@ Reals get_derivative_metrics(Mesh* mesh, std::string const& name, Real knob) {
 }
 
 Reals generate_metrics(Mesh* mesh, MetricInput const& input) {
+  require_same_tdim_sdim(*mesh);
   begin_code("generate_metrics");
   auto t0 = now();
   if (input.should_limit_lengths) {
@@ -229,11 +234,11 @@ Reals generate_metrics(Mesh* mesh, MetricInput const& input) {
       auto nelems = get_expected_nelems(mesh, metrics);
       if (nelems > input.max_element_count) {
         scalar *= get_metric_scalar_for_nelems(
-            mesh->dim(), nelems, input.max_element_count);
+            mesh->topo_dim(), nelems, input.max_element_count);
         scalar /= input.element_count_over_relaxation;
       } else if (nelems < input.min_element_count) {
         scalar *= get_metric_scalar_for_nelems(
-            mesh->dim(), nelems, input.min_element_count);
+            mesh->topo_dim(), nelems, input.min_element_count);
         scalar *= input.element_count_over_relaxation;
       } else {
         break;
@@ -254,32 +259,38 @@ Reals generate_metrics(Mesh* mesh, MetricInput const& input) {
 }
 
 void add_metric_tag(Mesh* mesh, Reals metrics, std::string const& name) {
+  require_same_tdim_sdim(*mesh);
   auto metric_dim = get_metrics_dim(mesh->nverts(), metrics);
   mesh->add_tag(VERT, name, symm_ncomps(metric_dim), metrics);
 }
 
 void generate_metric_tag(Mesh* mesh, MetricInput const& input) {
+  require_same_tdim_sdim(*mesh);
   auto metrics = generate_metrics(mesh, input);
   add_metric_tag(mesh, metrics, "metric");
 }
 
 void generate_target_metric_tag(Mesh* mesh, MetricInput const& input) {
+  require_same_tdim_sdim(*mesh);
   auto metrics = generate_metrics(mesh, input);
   add_metric_tag(mesh, metrics, "target_metric");
 }
 
 void add_implied_metric_tag(Mesh* mesh) {
+  require_same_tdim_sdim(*mesh);
   auto metrics = get_implied_metrics(mesh);
   add_metric_tag(mesh, metrics, "metric");
 }
 
 void add_implied_isos_tag(Mesh* mesh) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_TIME_FUNCTION;
   auto metrics = get_implied_isos(mesh);
   add_metric_tag(mesh, metrics, "metric");
 }
 
 void add_implied_metric_based_on_target(Mesh* mesh) {
+  require_same_tdim_sdim(*mesh);
   auto target_tagbase = mesh->get_tagbase(VERT, "target_metric");
   if (mesh->dim() > 1 && target_tagbase->ncomps() == 1) {
     add_implied_isos_tag(mesh);

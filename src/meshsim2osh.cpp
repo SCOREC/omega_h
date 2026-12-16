@@ -7,7 +7,7 @@
 #include "Omega_h_for.hpp"
 
 void localToGlobal(Omega_h::Mesh* mesh, int entDim) {
-  OMEGA_H_CHECK(entDim >= 0 && entDim <= mesh->dim());
+  OMEGA_H_CHECK(entDim >= 0 && entDim <= mesh->topo_dim());
   std::string kernelName = "local_to_global_" + entDim;
   Omega_h::Write<Omega_h::GO> global(mesh->nents(entDim));
   Omega_h::parallel_for(kernelName.c_str(), mesh->nents(entDim),
@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
     auto mesh = Omega_h::meshsim::read(mesh_in, model_in, numbering_in, comm);
     //convert the local numbering to global
     //needed for oshdiff, see github issue #40
-    for(int entDim=0; entDim<=mesh.dim(); entDim++) {
+    for(int entDim=0; entDim<=mesh.topo_dim(); entDim++) {
       localToGlobal(&mesh,entDim);
     }
     Omega_h::binary::write(mesh_out, &mesh);

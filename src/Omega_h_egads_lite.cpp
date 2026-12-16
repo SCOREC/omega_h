@@ -323,7 +323,8 @@ void egads_lite_free(Egads* eg) {
 }
 
 void egads_lite_reclassify(Mesh* mesh, Egads* eg) {
-  OMEGA_H_CHECK(mesh->dim() == 3);
+  require_same_tdim_sdim(*mesh, "egads_lite_reclassify");
+  OMEGA_H_CHECK(mesh->topo_dim() == 3);
   auto face_class_dims = mesh->get_array<I8>(FACE, "class_dim");
   auto face_class_ids = mesh->get_array<ClassId>(FACE, "class_id");
   for (Int dim = 0; dim < 2; ++dim) {
@@ -363,12 +364,13 @@ OMEGA_H_INLINE Vector<3> get_closest_point(ego g, Vector<3> in) {
 }
 
 Reals egads_lite_get_snap_warp(Mesh* mesh, Egads* eg, bool verbose) {
-  OMEGA_H_CHECK(mesh->dim() == 3);
+  require_same_tdim_sdim(*mesh);
+  OMEGA_H_CHECK(mesh->topo_dim() == 3);
   if (verbose) std::cout << "Querying closest points for surface vertices...\n";
   auto t0 = now();
   auto class_dims = mesh->get_array<I8>(VERT, "class_dim");
   auto class_ids = mesh->get_array<ClassId>(VERT, "class_id");
-  auto coords = mesh->coords();
+  auto coords = mesh->coords_view<3>();
   auto closePts = Write<Real>(mesh->nverts() * 3);
   auto warp = Write<Real>(mesh->nverts() * 3);
   GOs egEnts_d{egoPtrToGo(eg->entities_d[0]),
@@ -404,7 +406,7 @@ Reals egads_lite_get_snap_warp(Mesh* mesh, Egads* eg, bool verbose) {
   auto t1 = now();
   mesh->add_tag(0, "warpVec", 3, read(warp));
   mesh->add_tag(0, "closePts", 3, read(closePts));
-  //Omega_h::vtk::write_parallel("warpVec", mesh, mesh->dim());
+  //Omega_h::vtk::write_parallel("warpVec", mesh, mesh->topo_dim());
   if (verbose) {
     std::cout << "Querying closest points for surface vertices took "
               << (t1 - t0) << " seconds\n";

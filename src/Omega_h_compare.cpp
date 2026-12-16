@@ -39,7 +39,7 @@ VarCompareOpts MeshCompareOpts::tag_opts(
 MeshCompareOpts MeshCompareOpts::init(
     Mesh const* mesh, VarCompareOpts var_opts) {
   MeshCompareOpts opts;
-  for (Int dim = 0; dim <= mesh->dim(); ++dim) {
+  for (Int dim = 0; dim <= mesh->topo_dim(); ++dim) {
     for (Int i = 0; i < mesh->ntags(dim); ++i) {
       auto tagbase = mesh->get_tag(dim, i);
       opts.tags2opts[dim][tagbase->name()] = var_opts;
@@ -186,12 +186,16 @@ Omega_h_Comparison compare_meshes(
     if (should_print) std::cout << "mesh element families differ\n";
     return OMEGA_H_DIFF;
   }
+  if (a->topo_dim() != b->topo_dim()) {
+    if (should_print) std::cout << "mesh topological dimensions differ\n";
+    return OMEGA_H_DIFF;
+  }
   if (a->dim() != b->dim()) {
-    if (should_print) std::cout << "mesh dimensions differ\n";
+    if (should_print) std::cout << "mesh spatial dimensions differ\n";
     return OMEGA_H_DIFF;
   }
   Omega_h_Comparison result = OMEGA_H_SAME;
-  for (Int dim = 0; dim <= a->dim(); ++dim) {
+  for (Int dim = 0; dim <= a->topo_dim(); ++dim) {
     if (a->nglobal_ents(dim) != b->nglobal_ents(dim)) {
       if (should_print) {
         std::cout << "global " << topological_singular_name(a->family(), dim)
@@ -199,7 +203,7 @@ Omega_h_Comparison compare_meshes(
       }
       return OMEGA_H_DIFF;
     }
-    if (!full && (0 < dim) && (dim < a->dim())) continue;
+    if (!full && (0 < dim) && (dim < a->topo_dim())) continue;
     auto a_globals = a->globals(dim);
     auto b_globals = b->globals(dim);
     auto a_dist = copies_to_linear_owners(comm, a_globals);
@@ -336,7 +340,7 @@ static void parse_exodiff_cmd_file(Mesh const* mesh, std::string const& path,
   if (!file.is_open()) {
     Omega_h_fail("Could not open exodiff file \"%s\"\n", path.c_str());
   }
-  auto mesh_dim = mesh->dim();
+  auto mesh_dim = mesh->topo_dim();
   Int linenum = 1;
   Int variables_dim = -1;
   VarCompareOpts variables_opts;

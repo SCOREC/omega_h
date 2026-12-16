@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
   const auto world = lib.world();
   auto mesh = Omega_h::gmsh::read("square.msh", world);
   const auto tris2verts = mesh.ask_elem_verts();
-  const auto coords = mesh.coords();
+  const auto coords = mesh.coords_view<2>();
 
   // synchronized parallel print of the number of vertices on each proc
   const auto rank = mesh.comm()->rank();
@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
   };
   Omega_h::parallel_for(mesh.nelems(), calc_gradient);
   // add a 2d vector field with values stored at each triangle
-  mesh.add_tag(mesh.dim(), "grad_u", 2, Omega_h::Reals(gradu_w));
+  mesh.add_tag(mesh.topo_dim(), "grad_u", 2, Omega_h::Reals(gradu_w));
 
   Omega_h::vtk::write_parallel("gradientField", &mesh);
 }

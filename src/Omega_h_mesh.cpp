@@ -65,7 +65,7 @@ void Mesh::set_comm(CommPtr const& new_comm) {
      parallel info needs updating, we'll do this
      by using the old Dist to set new owners */
   if (0 < nnew_had_comm && library_->world()->size() > 1) {
-    for (Int d = 0; d <= dim(); ++d) {
+    for (Int d = 0; d <= topo_dim(); ++d) {
       auto dist = ask_dist(d);
       dist.change_comm(new_comm);
       owners_[d].ranks = dist.items2ranks();
@@ -79,10 +79,19 @@ void Mesh::set_family(Omega_h_Family family_in) { family_ = family_in; }
 void Mesh::set_matched(I8 is_matched) { matched_ = is_matched; }
 
 void Mesh::set_dim(Int dim_in) {
-  OMEGA_H_CHECK(dim_ == -1);
-  OMEGA_H_CHECK(dim_in >= 1);
-  OMEGA_H_CHECK(dim_in <= 3);
+  if (dim_ != -1) Omega_h_fail("set_dim: mesh dimensions are already set\n");
+  if (dim_in < 1 || dim_in > 3)
+    Omega_h_fail("set_dim: require dimension between 1 and 3, got %d\n", dim_in);
   dim_ = dim_in;
+}
+
+void Mesh::set_dim(Int topo_dim_in, Int space_dim_in) {
+  if (dim_ != -1) Omega_h_fail("set_dim: mesh dimensions are already set\n");
+  if (topo_dim_in < 1 || space_dim_in < topo_dim_in || space_dim_in > 3)
+    Omega_h_fail("set_dim: require 1 <= topological dimension (%d) <= spatial dimension (%d) <= 3\n",
+        topo_dim_in, space_dim_in);
+  set_dim(topo_dim_in);
+  space_dim_ = space_dim_in;
 }
 
 void Mesh::set_verts(LO nverts_in) { nents_[VERT] = nverts_in; }
@@ -133,7 +142,7 @@ LO Mesh::nents(Int ent_dim) const {
   return nents_[ent_dim];
 }
 
-LO Mesh::nelems() const { return nents(dim()); }
+LO Mesh::nelems() const { return nents(topo_dim()); }
 
 LO Mesh::nregions() const { return nents(REGION); }
 
@@ -206,10 +215,10 @@ void Mesh::react_to_set_tag(Int ent_dim, std::string const& name) {
   bool is_coordinates = (name == "coordinates");
   if ((ent_dim == VERT) && (is_coordinates || (name == "metric"))) {
     remove_tag(EDGE, "length");
-    remove_tag(dim(), "quality");
+    remove_tag(topo_dim(), "quality");
   }
   if ((ent_dim == VERT) && is_coordinates) {
-    remove_tag(dim(), "size");
+    remove_tag(topo_dim(), "size");
   }
 }
 
@@ -282,7 +291,7 @@ Adj Mesh::ask_down(Int from, Int to) {
 
 LOs Mesh::ask_verts_of(Int ent_dim) { return ask_adj(ent_dim, VERT).ab2b; }
 
-LOs Mesh::ask_elem_verts() { return ask_verts_of(dim()); }
+LOs Mesh::ask_elem_verts() { return ask_verts_of(topo_dim()); }
 
 Adj Mesh::ask_up(Int from, Int to) {
   OMEGA_H_CHECK(from < to);
@@ -290,11 +299,11 @@ Adj Mesh::ask_up(Int from, Int to) {
 }
 
 Graph Mesh::ask_star(Int ent_dim) {
-  OMEGA_H_CHECK(ent_dim < dim());
+  OMEGA_H_CHECK(ent_dim < topo_dim());
   return ask_adj(ent_dim, ent_dim);
 }
 
-Graph Mesh::ask_dual() { return ask_adj(dim(), dim()); }
+Graph Mesh::ask_dual() { return ask_adj(topo_dim(), topo_dim()); }
 
 Mesh::TagIter Mesh::tag_iter(Int ent_dim, std::string const& name) {
   return std::find_if(tags_[ent_dim].begin(), tags_[ent_dim].end(),
@@ -326,7 +335,7 @@ Mesh::TagCIterResult Mesh::rc_tag_iter(Int ent_dim, std::string const& name) con
 
 void Mesh::check_dim(Int ent_dim) const {
   OMEGA_H_CHECK_OP(0, <=, ent_dim);
-  OMEGA_H_CHECK_OP(ent_dim, <=, dim());
+  OMEGA_H_CHECK_OP(ent_dim, <=, topo_dim());
 }
 
 void Mesh::check_dim2(Int ent_dim) const {
@@ -376,17 +385,17 @@ Adj Mesh::derive_adj(Int from, Int to) {
     Adj h2l = transit(h2m, m2l, family_, from, to);
     return h2l;
   } else {
-    if (from == dim() && to == dim()) {
-      return elements_across_sides(family_, dim(), ask_adj(dim(), dim() - 1),
-          ask_adj(dim() - 1, dim()), mark_exposed_sides(this));
+    if (from == topo_dim() && to == topo_dim()) {
+      return elements_across_sides(family_, topo_dim(), ask_adj(topo_dim(), topo_dim() - 1),
+          ask_adj(topo_dim() - 1, topo_dim()), mark_exposed_sides(this));
     }
     if (from == VERT && to == VERT) {
       return verts_across_edges(ask_adj(EDGE, VERT), ask_adj(VERT, EDGE));
     }
     if (from == EDGE && to == EDGE) {
-      OMEGA_H_CHECK(dim() >= 2);
+      OMEGA_H_CHECK(topo_dim() >= 2);
       Graph g = edges_across_tris(ask_adj(FACE, EDGE), ask_adj(EDGE, FACE));
-      if (dim() == 3) {
+      if (topo_dim() == 3) {
         g = add_edges(
             g, edges_across_tets(ask_adj(REGION, EDGE), ask_adj(EDGE, REGION)));
       }
@@ -411,15 +420,29 @@ Adj Mesh::ask_adj(Int from, Int to) {
   return derived;
 }
 
+Reals Mesh::retain_coords_storage() const {
+  auto storage = get_array<Real>(VERT, "coordinates");
+  if (get_tagbase(VERT, "coordinates")->ncomps() != dim() ||
+      storage.size() != nverts() * dim())
+    Omega_h_fail("coords_view: coordinates do not match nverts and spatial dimension (%d)\n", dim());
+  return storage;
+}
+
 void Mesh::add_coords(Reals array) {
+  if (array.size() != nverts() * dim())
+    Omega_h_fail("add_coords: coordinate count differs from nverts * dim()\n");
   add_tag<Real>(0, "coordinates", dim(), array);
 }
 
-Reals Mesh::coords() const { return get_array<Real>(0, "coordinates"); }
+void require_same_tdim_sdim(Mesh const& mesh, char const* caller) {
+  if (mesh.dim() != mesh.topo_dim())
+    Omega_h_fail("%s: meshes with spatial dimension (%d) != topological dimension (%d) are not supported\n",
+        caller, mesh.dim(), mesh.topo_dim());
+}
 
-void Mesh::set_coords(Reals const& array) {
-  OMEGA_H_CHECK(array.size() == nverts() * dim());
-  set_tag<Real>(VERT, "coordinates", array);
+Reals Mesh::coords() const {
+  require_same_tdim_sdim(*this);
+  return get_array<Real>(VERT, "coordinates");
 }
 
 Read<GO> Mesh::globals(Int ent_dim) const {
@@ -427,27 +450,30 @@ Read<GO> Mesh::globals(Int ent_dim) const {
 }
 
 Reals Mesh::ask_lengths() {
+  bool const metric = has_tag(VERT, "metric");
+  if (metric) require_same_tdim_sdim(*this);
   if (!has_tag(EDGE, "length")) {
-    auto lengths = measure_edges_metric(this);
+    auto lengths = metric ? measure_edges_metric(this) : measure_edges_real(this);
     add_tag(EDGE, "length", 1, lengths);
   }
   return get_array<Real>(EDGE, "length");
 }
 
 Reals Mesh::ask_qualities() {
-  if (!has_tag(dim(), "quality")) {
+  require_same_tdim_sdim(*this);
+  if (!has_tag(topo_dim(), "quality")) {
     auto qualities = measure_qualities(this);
-    add_tag(dim(), "quality", 1, qualities);
+    add_tag(topo_dim(), "quality", 1, qualities);
   }
-  return get_array<Real>(dim(), "quality");
+  return get_array<Real>(topo_dim(), "quality");
 }
 
 Reals Mesh::ask_sizes() {
-  if (!has_tag(dim(), "size")) {
+  if (!has_tag(topo_dim(), "size")) {
     auto sizes = measure_elements_real(this);
-    add_tag(dim(), "size", 1, sizes);
+    add_tag(topo_dim(), "size", 1, sizes);
   }
-  return get_array<Real>(dim(), "size");
+  return get_array<Real>(topo_dim(), "size");
 }
 
 Bytes Mesh::ask_levels(Int ent_dim) {
@@ -616,13 +642,14 @@ void Mesh::set_parting(Omega_h_Parting parting_in, bool verbose) {
 /* this is a member function mainly because it
    modifies the RIB hints */
 void Mesh::balance(bool predictive) {
+  require_same_tdim_sdim(*this);
   OMEGA_H_TIME_FUNCTION;
   if (comm_->size() == 1) return;
   set_parting(OMEGA_H_ELEM_BASED);
   inertia::Rib hints;
   if (rib_hints_) hints = *rib_hints_;
   auto ecoords =
-      average_field(this, dim(), LOs(nelems(), 0, 1), dim(), coords());
+      average_coords(this, topo_dim(), coords_view());
   if (dim() < 3) ecoords = resize_vectors(ecoords, dim(), 3);
   Reals masses;
   Real abs_tol;
@@ -638,12 +665,12 @@ void Mesh::balance(bool predictive) {
     abs_tol = 1.0;
   }
   abs_tol *= 2.0;  // fudge factor ?
-  auto owners = ask_owners(dim());
+  auto owners = ask_owners(topo_dim());
   recursively_bisect(comm(), abs_tol, &ecoords, &masses, &owners, &hints);
   rib_hints_ = std::make_shared<inertia::Rib>(hints);
   auto unsorted_new2owners = Dist(comm_, owners, nelems());
   auto owners2new = unsorted_new2owners.invert();
-  auto owner_globals = this->globals(dim());
+  auto owner_globals = this->globals(topo_dim());
   owners2new.set_dest_globals(owner_globals);
   auto sorted_new2owners = owners2new.invert();
   migrate_mesh(this, sorted_new2owners, OMEGA_H_ELEM_BASED, false);
@@ -655,7 +682,7 @@ void Mesh::migrate(Remotes& owners) {
   set_parting(OMEGA_H_ELEM_BASED);
   auto unsorted_new2owners = Dist(comm_, owners, nelems());
   auto owners2new = unsorted_new2owners.invert();
-  auto owner_globals = this->globals(dim());
+  auto owner_globals = this->globals(topo_dim());
   owners2new.set_dest_globals(owner_globals);
   auto sorted_new2owners = owners2new.invert();
   migrate_mesh(this, sorted_new2owners, OMEGA_H_ELEM_BASED, false);
@@ -694,23 +721,24 @@ void Mesh::swap_root_owner(Int dim) {
 }
 
 void Mesh::balance(Reals weights) {
+  require_same_tdim_sdim(*this);
   OMEGA_H_TIME_FUNCTION;
   if (comm_->size() == 1) return;
   set_parting(OMEGA_H_ELEM_BASED);
   inertia::Rib hints;
   if (rib_hints_) hints = *rib_hints_;
   auto ecoords =
-      average_field(this, dim(), LOs(nelems(), 0, 1), dim(), coords());
+      average_coords(this, topo_dim(), coords_view());
   if (dim() < 3) ecoords = resize_vectors(ecoords, dim(), 3);
   Real abs_tol;
   abs_tol = max2(0.0, get_max(comm_, weights));
   abs_tol *= 2.0;
-  auto owners = ask_owners(dim());
+  auto owners = ask_owners(topo_dim());
   recursively_bisect(comm(), abs_tol, &ecoords, &weights, &owners, &hints);
   rib_hints_ = std::make_shared<inertia::Rib>(hints);
   auto unsorted_new2owners = Dist(comm_, owners, nelems());
   auto owners2new = unsorted_new2owners.invert();
-  auto owner_globals = this->globals(dim());
+  auto owner_globals = this->globals(topo_dim());
   owners2new.set_dest_globals(owner_globals);
   auto sorted_new2owners = owners2new.invert();
   migrate_mesh(this, sorted_new2owners, OMEGA_H_ELEM_BASED, false);
@@ -900,7 +928,7 @@ Real Mesh::max_length() {
 
 bool Mesh::could_be_shared(Int ent_dim) const {
   return !((comm_->size() == 1) ||
-           (parting_ == OMEGA_H_ELEM_BASED && ent_dim == dim()));
+           (parting_ == OMEGA_H_ELEM_BASED && ent_dim == topo_dim()));
 }
 
 bool Mesh::owners_have_all_upward(Int ent_dim) const {
@@ -916,6 +944,7 @@ Mesh Mesh::copy_meta() const {
   Mesh m(library_);
   m.family_ = this->family_;
   m.dim_ = this->dim_;
+  m.space_dim_ = this->space_dim_;
   m.comm_ = this->comm_;
   m.parting_ = this->parting_;
   m.nghost_layers_ = this->nghost_layers_;
@@ -936,7 +965,7 @@ Mesh::RibPtr Mesh::rib_hints() const { return rib_hints_; }
 void Mesh::set_rib_hints(RibPtr hints) { rib_hints_ = hints; }
 
 Real Mesh::imbalance(Int ent_dim) const {
-  if (ent_dim == -1) ent_dim = dim();
+  if (ent_dim == -1) ent_dim = topo_dim();
   auto local = Real(nents(ent_dim));
   auto s = comm_->allreduce(local, OMEGA_H_SUM);
   if (s == 0.0) return 1.0;
@@ -947,7 +976,7 @@ Real Mesh::imbalance(Int ent_dim) const {
 }
 
 std::string Mesh::string(int verbose) {
-  auto gre = ghosted_ratio(dim());
+  auto gre = ghosted_ratio(topo_dim());
   auto gr0 = ghosted_ratio(0);
   auto gre_max = comm()->allreduce(gre, OMEGA_H_MAX);
   auto gr0_max = comm()->allreduce(gr0, OMEGA_H_MAX);
@@ -957,29 +986,30 @@ std::string Mesh::string(int verbose) {
       << "\n    comm()->size                = " << comm()->size()
       << "\n    parting                     = " << parting()
       << "\n    dim                         = " << dim()
+      << "\n    topo_dim                    = " << topo_dim()
       << "\n    family                      = " << family()
-      << "\n    nents(dim)                  = " << nents(dim())
+      << "\n    nents(dim)                  = " << nents(topo_dim())
       << "\n    nents(0)                    = " << nents(0)
       << "\n    nelems                      = " << nelems();
-  if (dim() > 2) {
+  if (topo_dim() > 2) {
     oss 
       << "\n    nregions                    = " << nregions();
   }
-  if (dim() > 1) {
+  if (topo_dim() > 1) {
     oss 
       << "\n    nfaces                      = " << nfaces();
   }
   oss << "\n    nedges                      = " << nedges()
       << "\n    nverts                      = " << nverts()
-      << "\n    nglobal_ents(dim)           = " << nglobal_ents(dim())
+      << "\n    nglobal_ents(dim)           = " << nglobal_ents(topo_dim())
       << "\n    nglobal_ents(0)             = " << nglobal_ents(0)
-      << "\n    ntags                       = " << ntags(dim())
+      << "\n    ntags                       = " << ntags(topo_dim())
       << "\n    ntags(0)                    = " << ntags(0)
     //<< "\n    min_quality                 = " << min_quality()
     //<< "\n    max_length                  = " << max_length()
-      << "\n    could_be_shared(dim)        = " << could_be_shared(dim())
+      << "\n    could_be_shared(dim)        = " << could_be_shared(topo_dim())
       << "\n    could_be_shared(0)          = " << could_be_shared(0)
-      << "\n    owners_have_all_upward(dim) = " << owners_have_all_upward(dim())
+      << "\n    owners_have_all_upward(dim) = " << owners_have_all_upward(topo_dim())
       << "\n    owners_have_all_upward(0)   = " << owners_have_all_upward(0)
       << "\n    have_all_upward             = " << have_all_upward()
       << "\n    imbalance                   = " << imbalance()
@@ -990,7 +1020,7 @@ std::string Mesh::string(int verbose) {
 
   if (verbose) {
     oss 
-      << "\n    globals(dim)                =\n" << globals(dim())
+      << "\n    globals(dim)                =\n" << globals(topo_dim())
       << "\n    globals(0)                  =\n" << globals(0);
   }
   return oss.str();
@@ -1018,6 +1048,43 @@ bool can_print(Mesh* mesh) {
 Real repro_sum_owned(Mesh* mesh, Int ent_dim, Reals a) {
   return repro_sum(mesh->comm(), mesh->owned_array(ent_dim, a, 1));
 }
+
+template <std::size_t N>
+Reals average_coords(Mesh* mesh, Int ent_dim, LOs a2e,
+    CoordsView<N> coords) {
+  auto const sdim = coords.extent(1);
+  auto vertices = ent_dim == VERT ? LOs(mesh->nverts(), 0, 1)
+                                   : mesh->ask_verts_of(ent_dim);
+  auto const degree = ent_dim == VERT ? 1
+      : element_degree(mesh->family(), ent_dim, VERT);
+  Write<Real> data(a2e.size() * sdim);
+  auto result = make_coords_view<N>(data, sdim);
+  auto average = OMEGA_H_LAMBDA(LO a) {
+    auto e = a2e[a];
+    for (Int d = 0; d < sdim; ++d) {
+      Real sum = 0;
+      for (Int i = 0; i < degree; ++i)
+        sum += coords(vertices[e * degree + i], d);
+      result(a, d) = sum / degree;
+    }
+  };
+  parallel_for(a2e.size(), average, "average_coords");
+  return data;
+}
+
+template <std::size_t N>
+Reals average_coords(Mesh* mesh, Int ent_dim, CoordsView<N> coords) {
+  return average_coords(mesh, ent_dim, LOs(mesh->nents(ent_dim), 0, 1), coords);
+}
+
+#define OMEGA_H_INSTANTIATE_AVERAGE_COORDS(N)                                  \
+  template Reals average_coords(Mesh*, Int, LOs, CoordsView<N>);               \
+  template Reals average_coords(Mesh*, Int, CoordsView<N>);
+OMEGA_H_INSTANTIATE_AVERAGE_COORDS(1)
+OMEGA_H_INSTANTIATE_AVERAGE_COORDS(2)
+OMEGA_H_INSTANTIATE_AVERAGE_COORDS(3)
+OMEGA_H_INSTANTIATE_AVERAGE_COORDS(dynamic_extent)
+#undef OMEGA_H_INSTANTIATE_AVERAGE_COORDS
 
 Reals average_field(Mesh* mesh, Int ent_dim, LOs a2e, Int ncomps, Reals v2x) {
   OMEGA_H_TIME_FUNCTION;
@@ -1057,7 +1124,7 @@ void get_all_dim_tags(Mesh* mesh, Int dim, TagSet* tags) {
 
 TagSet get_all_mesh_tags(Mesh* mesh) {
   TagSet out;
-  for (Int i = 0; i <= mesh->dim(); ++i) {
+  for (Int i = 0; i <= mesh->topo_dim(); ++i) {
     for (Int j = 0; j < mesh->ntags(i); ++j) {
       auto tagbase = mesh->get_tag(i, j);
       out[size_t(i)].insert(tagbase->name());
@@ -1068,7 +1135,7 @@ TagSet get_all_mesh_tags(Mesh* mesh) {
 
 void ask_for_mesh_tags(Mesh* mesh, TagSet const& tags) {
   if (tags[EDGE].count("length")) mesh->ask_lengths();
-  if (tags[size_t(mesh->dim())].count("quality")) mesh->ask_qualities();
+  if (tags[size_t(mesh->topo_dim())].count("quality")) mesh->ask_qualities();
 }
 
 static std::vector<ClassPair> to_class_pairs(

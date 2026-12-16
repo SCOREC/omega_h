@@ -128,7 +128,8 @@ static void write_meshb_version(Mesh* mesh, GmfFile file, int dim) {
   using GmfReal = typename VersionTypes<version>::RealOut;
   auto nverts = mesh->nverts();
   GmfSetKwd(file, GmfVertices, GmfLine(nverts));
-  auto coords = HostRead<Real>(mesh->coords());
+  auto coords_storage = HostRead<Real>(mesh->retain_coords_storage());
+  auto coords = make_coords_view<>(coords_storage, mesh->dim());
   LOs vert_refs;
   if (mesh->has_tag(VERT, "class_id")) {
     vert_refs = mesh->get_array<ClassId>(VERT, "class_id");
@@ -138,14 +139,14 @@ static void write_meshb_version(Mesh* mesh, GmfFile file, int dim) {
   auto h_vert_refs = HostRead<LO>(vert_refs);
   for (LO i = 0; i < nverts; ++i) {
     Few<GmfReal, 3> tmp = {0.0, 0.0, 0.0};
-    for (int j = 0; j < dim; ++j) tmp[j] = GmfReal(coords[i * dim + j]);
+    for (int j = 0; j < dim; ++j) tmp[j] = GmfReal(coords(i, j));
     auto ref = GmfIndex(h_vert_refs[i]);
     if (dim == 2)
       GmfSetLin(file, GmfVertices, tmp[0], tmp[1], ref);
     else
       GmfSetLin(file, GmfVertices, tmp[0], tmp[1], tmp[2], ref);
   }
-  for (Int ent_dim = 1; ent_dim <= dim; ++ent_dim) {
+  for (Int ent_dim = 1; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     auto ents2class_dim = mesh->get_array<I8>(ent_dim, "class_dim");
     auto ents2class_id = mesh->get_array<ClassId>(ent_dim, "class_id");
     auto ents2verts = mesh->ask_verts_of(ent_dim);
@@ -182,6 +183,10 @@ void read(Mesh* mesh, std::string const& filepath) {
         "could not open Meshb file %s for reading\n", filepath.c_str());
   }
   OMEGA_H_CHECK(dim == 2 || dim == 3);
+  if (dim >= 2 && dim <= 3 && GmfStatKwd(file, simplex_kwds[dim]) == 0) {
+    GmfCloseMesh(file);
+    Omega_h_fail("meshb::read: expected simplices of the file's spatial dimension (%d)\n", dim);
+  }
   switch (version) {
     case 1:
       read_meshb_version<1>(mesh, file, dim);
@@ -200,6 +205,7 @@ void read(Mesh* mesh, std::string const& filepath) {
 }
 
 void write(Mesh* mesh, std::string const& filepath, int version) {
+  require_same_tdim_sdim(*mesh);
   auto dim = int(mesh->dim());
   auto file = GmfOpenMesh(filepath.c_str(), GmfWrite, version, dim);
   if (!file) {

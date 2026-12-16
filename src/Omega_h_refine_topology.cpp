@@ -189,7 +189,7 @@ void refine_products(Mesh* mesh, Int ent_dim, LOs keys2edges, LOs keys2midverts,
   auto pair_verts2verts = LOs();
   refine_domains_to_pairs(mesh, ent_dim, keys2edges, keys2midverts,
       old_verts2new_verts, keys2pairs, pair_verts2verts);
-  if (ent_dim == mesh->dim()) {
+  if (ent_dim == mesh->topo_dim()) {
     keys2prods = keys2pairs;
     prod_verts2verts = pair_verts2verts;
   } else {

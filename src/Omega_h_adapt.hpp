@@ -17,7 +17,7 @@ class Mesh;
  * UserTransfer provides callbacks invoked during refinement, coarsening, 
  * snapping, and swapping operations to customize how application-specific fields 
  * are transferred from the old mesh to the new mesh. Each adaptation operation
- * loops over entity dimensions (0=VERT to mesh->dim()), calling the
+ * loops over entity dimensions (0=VERT to mesh->topo_dim()), calling the
  * corresponding method after default field transfers (should_inherit,
  * should_interpolate, conserve, etc.) complete for that dimension.
  *
@@ -29,7 +29,7 @@ struct UserTransfer {
 
   /** \brief Transfer fields during edge refinement.
    *
-   * Called once per dimension (0 to mesh->dim()) after default transfers
+   * Called once per dimension (0 to mesh->topo_dim()) after default transfers
    * (inherit, interpolate, metric, conserve) complete for dimension prod_dim.
    *
    * \param old_mesh [in] Mesh before refinement (read-only)
@@ -53,7 +53,7 @@ struct UserTransfer {
 
   /** \brief Transfer fields during edge collapse/coarsening.
    *
-   * Called once per dimension (0 to mesh->dim()) after default transfers
+   * Called once per dimension (0 to mesh->topo_dim()) after default transfers
    * complete for dimension prod_dim.
    *
    * \param old_mesh [in] Mesh before coarsening (read-only)
@@ -77,7 +77,7 @@ struct UserTransfer {
 
   /** \brief Transfer fields during edge/face swaps.
    *
-   * Called once per dimension (EDGE to mesh->dim()) after default transfers
+   * Called once per dimension (EDGE to mesh->topo_dim()) after default transfers
    * complete for dimension prod_dim. **Not called for VERT dimension**
    * (use swap_copy_verts instead).
    *
@@ -130,7 +130,7 @@ struct UserTransfer {
    * Also, currently there is no built-in field transfer for vertex repositioning.
    *
    */
-  virtual void snap(Mesh& mesh, const Reals& old_coords, const Reals& warp) = 0;
+  virtual void snap(Mesh& mesh, const CoordsView<>& old_coords, const Reals& warp) = 0;
 };
 
 struct TransferOpts {

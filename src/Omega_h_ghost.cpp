@@ -8,7 +8,7 @@
 namespace Omega_h {
 
 Dist get_local_elem_uses2own_verts(Mesh* mesh) {
-  auto verts2elems = mesh->ask_up(VERT, mesh->dim());
+  auto verts2elems = mesh->ask_up(VERT, mesh->topo_dim());
   auto verts2uses = verts2elems.a2ab;
   auto verts2own_verts = mesh->ask_owners(VERT);
   auto uses2own_verts = expand(verts2own_verts, verts2uses);
@@ -16,9 +16,9 @@ Dist get_local_elem_uses2own_verts(Mesh* mesh) {
 }
 
 Remotes get_local_elem_uses2own_elems(Mesh* mesh) {
-  auto verts2elems = mesh->ask_up(VERT, mesh->dim());
+  auto verts2elems = mesh->ask_up(VERT, mesh->topo_dim());
   auto uses2elems = verts2elems.ab2b;
-  auto elems2own = mesh->ask_owners(mesh->dim());
+  auto elems2own = mesh->ask_owners(mesh->topo_dim());
   return unmap(uses2elems, elems2own);
 }
 
@@ -82,14 +82,14 @@ static Dist close_up(
   auto own_verts2verts = verts2owners.invert();
   auto elem_uses = push_elem_uses(own_verts2own_elems, own_verts2verts);
   auto uses2old_owners = Dist(mesh->comm(), elem_uses, mesh->nelems());
-  auto old_owner_globals = mesh->globals(mesh->dim());
+  auto old_owner_globals = mesh->globals(mesh->topo_dim());
   auto elems2owners =
       get_new_copies2old_owners(uses2old_owners, old_owner_globals);
   return elems2owners;
 }
 
 static Dist close_down(Mesh* mesh, Remotes old_use_owners, Dist elems2owners) {
-  auto nverts_per_elem = mesh->dim() + 1;
+  auto nverts_per_elem = mesh->topo_dim() + 1;
   auto owners2elems = elems2owners.invert();
   auto new_use_owners = owners2elems.exch(old_use_owners, nverts_per_elem);
   Dist uses2old_owners(mesh->comm(), new_use_owners, mesh->nents(VERT));
@@ -108,7 +108,7 @@ void ghost_mesh(Mesh* mesh, Int nlayers, bool verbose) {
   auto elems2owners = close_up(mesh, own_verts2own_elems, verts2owners);
   auto vert_use_owners = Remotes();
   if (nnew_layers > 1) {
-    vert_use_owners = form_down_use_owners(mesh, mesh->dim(), VERT);
+    vert_use_owners = form_down_use_owners(mesh, mesh->topo_dim(), VERT);
   }
   for (Int i = 1; i < nnew_layers; ++i) {
     verts2owners = close_down(mesh, vert_use_owners, elems2owners);
@@ -124,14 +124,14 @@ void partition_by_verts(Mesh* mesh, bool verbose) {
    */
   auto elem_uses = get_own_verts2own_elems(mesh).edges2remotes;
   auto uses2old_owners = Dist(mesh->comm(), elem_uses, mesh->nelems());
-  auto old_owner_globals = mesh->globals(mesh->dim());
+  auto old_owner_globals = mesh->globals(mesh->topo_dim());
   auto elems2owners =
       get_new_copies2old_owners(uses2old_owners, old_owner_globals);
   migrate_mesh(mesh, elems2owners, OMEGA_H_VERT_BASED, verbose);
 }
 
 void partition_by_elems(Mesh* mesh, bool verbose) {
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   auto all2owners = mesh->ask_owners(dim);
   auto marked_owned = mesh->owned(dim);
   auto owned2all = collect_marked(marked_owned);

@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
     auto complexity = Omega_h::get_complexity(&mesh, implied_metric);
     std::cout << "Initial complexity was " << complexity << '\n';
     auto predicted_nelems =
-        Omega_h::get_expected_nelems_from_complexity(complexity, mesh.dim());
+        Omega_h::get_expected_nelems_from_complexity(complexity, mesh.topo_dim());
     std::cout << "Estimated " << predicted_nelems
               << " for the implied metric\n";
     mesh.add_tag(0, "metric", Omega_h::symm_ncomps(mesh.dim()), implied_metric);
@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
     std::cout << "Scaling the graded implied metric to get " << nelems_per_rank
               << " elements on rank 0\n";
     auto scalar = Omega_h::get_metric_scalar_for_nelems(
-        mesh.dim(), mesh.nelems(), nelems_per_rank);
+        mesh.topo_dim(), mesh.nelems(), nelems_per_rank);
     std::cout << "Metric scalar was " << scalar << '\n';
     auto target_metric = Omega_h::multiply_each_by(implied_metric, scalar);
     mesh.add_tag(
@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
       mesh.set_parting(OMEGA_H_GHOSTED);
       // Omega_h::vtk::write_parallel("ghosted", &mesh,
       // Omega_h::vtk::dont_compress);
-      auto nglobal_elems = mesh.nglobal_ents(mesh.dim());
+      auto nglobal_elems = mesh.nglobal_ents(mesh.topo_dim());
       if (world_rank == 0)
         std::cout << "Current element count: " << nglobal_elems << '\n';
       auto implied_metric = mesh.get_array<Omega_h::Real>(0, "metric");
@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
         std::cout << "Scaling the implied metric to get " << nsubcomm_elems
                   << " elements in " << subcomm_size << " ranks\n";
       auto scalar = Omega_h::get_metric_scalar_for_nelems(
-          mesh.dim(), nglobal_elems, nsubcomm_elems);
+          mesh.topo_dim(), nglobal_elems, nsubcomm_elems);
       if (world_rank == 0) std::cout << "Metric scalar was " << scalar << '\n';
       auto target_metric = Omega_h::multiply_each_by(implied_metric, scalar);
       mesh.add_tag(
@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
         Omega_h::adapt(&mesh, adapt_opts);
       }
       Omega_h::adapt(&mesh, adapt_opts);
-      nglobal_elems = mesh.nglobal_ents(mesh.dim());
+      nglobal_elems = mesh.nglobal_ents(mesh.topo_dim());
       if (world_rank == 0)
         std::cout << "Wound up with " << nglobal_elems << " elements\n";
     }

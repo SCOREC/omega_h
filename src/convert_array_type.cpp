@@ -56,12 +56,12 @@ void convert_file_array_type(
       file.close();
     }
     detail::convert_mesh_array_type<T>(&mesh, tag_names, dims, array_type);
-    Omega_h::vtk::write_vtu(output_path, &mesh, mesh.dim());
+    Omega_h::vtk::write_vtu(output_path, &mesh, mesh.topo_dim());
   } else if (extension == ".pvtu") {
     Omega_h::Mesh mesh = Omega_h::Mesh(lib);
     Omega_h::vtk::read_parallel(input_path, lib->world(), &mesh);
     detail::convert_mesh_array_type<T>(&mesh, tag_names, dims, array_type);
-    Omega_h::vtk::write_parallel(output_path, &mesh, mesh.dim());
+    Omega_h::vtk::write_parallel(output_path, &mesh, mesh.topo_dim());
   } else if (extension == ".bp") {
     #ifdef OMEGA_H_USE_ADIOS2
     Omega_h::Mesh mesh = Omega_h::adios::read(input_path, lib);

@@ -15,8 +15,9 @@ namespace Omega_h {
 namespace amr {
 
 void remove_non_leaf_uses(Mesh* mesh) {
+  require_same_tdim_sdim(*mesh);
   Bytes ent_persists[4];
-  auto elem_dim = mesh->dim();
+  auto elem_dim = mesh->topo_dim();
   ent_persists[elem_dim] = mesh->ask_leaves(elem_dim);
   for (Int ent_dim = 0; ent_dim < elem_dim; ++ent_dim) {
     ent_persists[ent_dim] = mark_down(
@@ -54,7 +55,8 @@ static OMEGA_H_DEVICE Byte should_elem_be_refined(LO elem, Adj elems2bridges,
 }
 
 Bytes enforce_2to1_refine(Mesh* mesh, Int bridge_dim, Bytes elems_are_marked) {
-  auto elem_dim = mesh->dim();
+  require_same_tdim_sdim(*mesh);
+  auto elem_dim = mesh->topo_dim();
   OMEGA_H_CHECK(bridge_dim > 0);
   OMEGA_H_CHECK(bridge_dim < elem_dim);
   auto is_elem_leaf = mesh->ask_leaves(elem_dim);
@@ -82,15 +84,15 @@ Bytes enforce_2to1_refine(Mesh* mesh, Int bridge_dim, Bytes elems_are_marked) {
 
 static void refine_ghosted(Mesh* mesh) {
   Few<LOs, 4> mods2mds;
-  for (Int mod_dim = 0; mod_dim <= mesh->dim(); ++mod_dim) {
+  for (Int mod_dim = 0; mod_dim <= mesh->topo_dim(); ++mod_dim) {
     auto mds_are_mods = mesh->get_array<Byte>(mod_dim, "refine");
     mods2mds[mod_dim] = collect_marked(mds_are_mods);
   }
-  for (Int prod_dim = 0; prod_dim <= mesh->dim(); ++prod_dim) {
+  for (Int prod_dim = 0; prod_dim <= mesh->topo_dim(); ++prod_dim) {
     Few<LOs, 4> mods2nprods;
     Few<bool, 4> mods_have_prods;
     mods_have_prods[0] = false;
-    for (Int mod_dim = 1; mod_dim <= mesh->dim(); ++mod_dim) {
+    for (Int mod_dim = 1; mod_dim <= mesh->topo_dim(); ++mod_dim) {
       auto nprods_per_mods = hypercube_split_degree(mod_dim, prod_dim);
       mods2nprods[mod_dim] = LOs(mods2mds[mod_dim].size(), nprods_per_mods);
       mods_have_prods[mod_dim] = true;
@@ -99,7 +101,7 @@ static void refine_ghosted(Mesh* mesh) {
         mesh, prod_dim, mods2mds, mods2nprods, mods_have_prods);
     auto name =
         std::string("rep_") + hypercube_singular_name(prod_dim) + "2md_order";
-    for (Int mod_dim = prod_dim + 1; mod_dim <= mesh->dim(); ++mod_dim) {
+    for (Int mod_dim = prod_dim + 1; mod_dim <= mesh->topo_dim(); ++mod_dim) {
       mesh->add_tag(mod_dim, name, 1, rep2md_orders[mod_dim]);
     }
   }
@@ -110,7 +112,7 @@ static void refine_elem_based(Mesh* mesh, TransferOpts xfer_opts) {
   Few<Bytes, 4> mds_are_mods;
   Few<LOs, 4> mods2mds;
   Few<LOs, 4> mds2mods;
-  for (Int mod_dim = 0; mod_dim <= mesh->dim(); ++mod_dim) {
+  for (Int mod_dim = 0; mod_dim <= mesh->topo_dim(); ++mod_dim) {
     mds_are_mods[mod_dim] = mesh->get_array<Byte>(mod_dim, "refine");
     mods2mds[mod_dim] = collect_marked(mds_are_mods[mod_dim]);
     mds2mods[mod_dim] =
@@ -123,7 +125,7 @@ static void refine_elem_based(Mesh* mesh, TransferOpts xfer_opts) {
   Few<LOs, 4> same_ents2new_ents;
   Few<LOs, 4> old_ents2new_ents;
   LOs old_lows2new_lows;
-  for (Int prod_dim = 0; prod_dim <= mesh->dim(); ++prod_dim) {
+  for (Int prod_dim = 0; prod_dim <= mesh->topo_dim(); ++prod_dim) {
     LOs prods2verts;
     if (prod_dim != VERT) {
       prods2verts =
@@ -133,7 +135,7 @@ static void refine_elem_based(Mesh* mesh, TransferOpts xfer_opts) {
     Few<LOs, 4> mods2prods;
     {
       LO offset = 0;
-      for (Int mod_dim = max2(Int(EDGE), prod_dim); mod_dim <= mesh->dim();
+      for (Int mod_dim = max2(Int(EDGE), prod_dim); mod_dim <= mesh->topo_dim();
            ++mod_dim) {
         auto nprods_per_mod = hypercube_split_degree(mod_dim, prod_dim);
         auto nmods_of_dim = mods2mds[mod_dim].size();
@@ -151,7 +153,7 @@ static void refine_elem_based(Mesh* mesh, TransferOpts xfer_opts) {
       mods2midverts[VERT] =
           unmap(mods2mds[VERT], old_ents2new_ents[prod_dim], 1);
       LO offset = 0;
-      for (Int mod_dim = EDGE; mod_dim <= mesh->dim(); ++mod_dim) {
+      for (Int mod_dim = EDGE; mod_dim <= mesh->topo_dim(); ++mod_dim) {
         OMEGA_H_CHECK(hypercube_split_degree(mod_dim, prod_dim) == 1);
         auto nmods_of_dim = mods2mds[mod_dim].size();
         auto begin = offset;
@@ -180,6 +182,7 @@ static void refine_elem_based(Mesh* mesh, TransferOpts xfer_opts) {
 }
 
 void refine(Mesh* mesh, Bytes elems_are_marked, TransferOpts xfer_opts) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_CHECK(mesh->family() == OMEGA_H_HYPERCUBE);
   amr::mark_refined(mesh, elems_are_marked);
   mesh->set_parting(OMEGA_H_GHOSTED);
@@ -189,11 +192,12 @@ void refine(Mesh* mesh, Bytes elems_are_marked, TransferOpts xfer_opts) {
 }
 
 void derefine(Mesh* mesh, Bytes elems_are_marked, TransferOpts xfer_opts) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_CHECK(mesh->family() == OMEGA_H_HYPERCUBE);
   amr::tag_derefined(mesh, elems_are_marked);
   LOs new_ents2old_ents[4];
   GOs new_globals[4];
-  for (int ent_dim = 0; ent_dim <= mesh->dim(); ++ent_dim) {
+  for (int ent_dim = 0; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     auto does_ent_persist = mesh->get_array<Byte>(ent_dim, "persists");
     new_ents2old_ents[ent_dim] = collect_marked(does_ent_persist);
     mesh->remove_tag(ent_dim, "persists");
@@ -202,7 +206,7 @@ void derefine(Mesh* mesh, Bytes elems_are_marked, TransferOpts xfer_opts) {
         unmap(new_ents2old_ents[ent_dim], old_ents2new_globals, 1);
   }
   unmap_mesh(mesh, new_ents2old_ents);
-  for (int ent_dim = 0; ent_dim <= mesh->dim(); ++ent_dim) {
+  for (int ent_dim = 0; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     mesh->set_tag(ent_dim, "global", new_globals[ent_dim]);
   }
   (void)xfer_opts;

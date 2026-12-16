@@ -120,8 +120,8 @@ static CavsByColor separate_by_color(
 }
 
 static LOs get_elem_class_ids(Mesh* mesh) {
-  if (mesh->has_tag(mesh->dim(), "class_id")) {
-    return mesh->get_array<ClassId>(mesh->dim(), "class_id");
+  if (mesh->has_tag(mesh->topo_dim(), "class_id")) {
+    return mesh->get_array<ClassId>(mesh->topo_dim(), "class_id");
   } else {
     return LOs(mesh->nelems(), 1);
   }
@@ -129,9 +129,9 @@ static LOs get_elem_class_ids(Mesh* mesh) {
 
 static Read<I8> get_elems_are_bdry(Mesh* mesh) {
   auto vert_class_dims = mesh->get_array<I8>(VERT, "class_dim");
-  auto verts_are_int = each_eq_to(vert_class_dims, I8(mesh->dim()));
+  auto verts_are_int = each_eq_to(vert_class_dims, I8(mesh->topo_dim()));
   auto verts_are_bdry = invert_marks(verts_are_int);
-  auto elems_are_bdry = mark_up(mesh, VERT, mesh->dim(), verts_are_bdry);
+  auto elems_are_bdry = mark_up(mesh, VERT, mesh->topo_dim(), verts_are_bdry);
   return elems_are_bdry;
 }
 
@@ -153,7 +153,7 @@ static CavsByBdryStatus separate_cavities(Mesh* old_mesh, Mesh* new_mesh,
   out[NOT_BDRY][NO_COLOR].push_back(unmap_cavs(int_cavs2cavs, cavs));
   auto kd_class_dims = old_mesh->get_array<I8>(key_dim, "class_dim");
   auto key_class_dims = read(unmap(keys2kds, kd_class_dims, 1));
-  auto keys_are_bdry = each_lt(key_class_dims, I8(old_mesh->dim()));
+  auto keys_are_bdry = each_lt(key_class_dims, I8(old_mesh->topo_dim()));
   auto bdry_cavs2cavs = collect_marked(keys_are_bdry);
   out[KEY_BDRY][NO_COLOR].push_back(unmap_cavs(bdry_cavs2cavs, cavs));
   if (keys2doms) *keys2doms = unmap_graph(bdry_cavs2cavs, *keys2doms);
@@ -185,7 +185,7 @@ static CavsByBdryStatus separate_cavities(Mesh* old_mesh, Mesh* new_mesh,
 static void carry_class_bdry_integ_error(Mesh* old_mesh, Mesh* new_mesh,
     Cavs class_bdry_cavs, std::string const& error_name,
     Write<Real> new_elem_errors_w) {
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   auto keys2old = class_bdry_cavs.keys2old_elems;
   auto keys2new = class_bdry_cavs.keys2new_elems;
   auto new_elem_sizes = new_mesh->ask_sizes();
@@ -254,7 +254,7 @@ static void transfer_integ_error(Mesh* old_mesh, Mesh* new_mesh,
     LOs same_ents2old_ents, LOs same_ents2new_ents,
     ConservedBools conserved_bools) {
   begin_code("transfer_integ_error");
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   auto old_tag = old_mesh->get_tag<Real>(dim, error_name);
   auto ncomps = old_tag->ncomps();
   auto old_elem_errors = old_tag->array();
@@ -284,7 +284,7 @@ static void transfer_density_error(Mesh* old_mesh, TransferOpts const& opts,
     Mesh* new_mesh, CavsByBdryStatus const& cavs, TagBase const* tagbase,
     LOs same_ents2old_ents, LOs same_ents2new_ents,
     ConservedBools conserved_bools) {
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   auto density_name = tagbase->name();
   if (!opts.integral_map.count(density_name)) {
     Omega_h_fail("integral_map[\"%s\"] undefined\n", density_name.c_str());
@@ -303,7 +303,7 @@ static void transfer_momentum_error(Mesh* old_mesh, TransferOpts const& opts,
     Mesh* new_mesh, CavsByBdryStatus const& cavs, TagBase const* tagbase,
     LOs same_ents2old_ents, LOs same_ents2new_ents,
     ConservedBools conserved_bools) {
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   auto ncomps = tagbase->ncomps();
   auto velocity_name = tagbase->name();
   auto momentum_name = opts.velocity_momentum_map.find(velocity_name)->second;
@@ -343,7 +343,7 @@ static void transfer_conservation_errors(Mesh* old_mesh,
     TransferOpts const& opts, Mesh* new_mesh, CavsByBdryStatus const& cavs,
     LOs same_ents2old_ents, LOs same_ents2new_ents,
     OpConservation op_conservation) {
-  auto dim = new_mesh->dim();
+  auto dim = new_mesh->topo_dim();
   for (Int i = 0; i < old_mesh->ntags(dim); ++i) {
     auto tagbase = old_mesh->get_tag(dim, i);
     if (should_conserve(old_mesh, opts, dim, tagbase)) {
@@ -362,7 +362,7 @@ static void transfer_conservation_errors(Mesh* old_mesh,
 
 static Cavs form_initial_cavs(Mesh* old_mesh, Mesh* new_mesh, Int key_dim,
     LOs keys2kds, LOs keys2prods, LOs prods2new_ents) {
-  auto dim = new_mesh->dim();
+  auto dim = new_mesh->topo_dim();
   auto kds2old_elems = old_mesh->ask_graph(key_dim, dim);
   auto keys2old_elems = unmap_graph(keys2kds, kds2old_elems);
   auto keys2new_elems = Graph(keys2prods, prods2new_ents);
@@ -372,6 +372,8 @@ static Cavs form_initial_cavs(Mesh* old_mesh, Mesh* new_mesh, Int key_dim,
 void transfer_conserve_refine(Mesh* old_mesh, TransferOpts const& opts,
     Mesh* new_mesh, LOs keys2edges, LOs keys2prods, LOs prods2new_ents,
     LOs same_ents2old_ents, LOs same_ents2new_ents) {
+  require_same_tdim_sdim(*old_mesh);
+  require_same_tdim_sdim(*new_mesh);
   if (!should_conserve_any(old_mesh, opts)) return;
   auto init_cavs = form_initial_cavs(
       old_mesh, new_mesh, EDGE, keys2edges, keys2prods, prods2new_ents);
@@ -400,9 +402,9 @@ void transfer_by_intersection_dim(Mesh* old_mesh, Mesh* new_mesh,
   auto old_tag = as<Real>(tagbase);
   auto old_data = old_tag->array();
   auto old_ev2v = old_mesh->ask_elem_verts();
-  auto old_coords = old_mesh->coords();
+  auto old_coords = old_mesh->coords_view<dim>();
   auto new_ev2v = new_mesh->ask_elem_verts();
-  auto new_coords = new_mesh->coords();
+  auto new_coords = new_mesh->coords_view<dim>();
   auto nkeys = cavs.size();
   auto f = OMEGA_H_LAMBDA(LO key) {
     for (auto kne = keys2new_elems.a2ab[key];
@@ -439,7 +441,7 @@ void transfer_by_intersection_dim(Mesh* old_mesh, Mesh* new_mesh,
 
 static void transfer_by_intersection(Mesh* old_mesh, Mesh* new_mesh,
     TagBase const* tagbase, Cavs cavs, Write<Real> new_elem_densities_w) {
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   if (dim == 3) {
     transfer_by_intersection_dim<3>(
         old_mesh, new_mesh, tagbase, cavs, new_elem_densities_w);
@@ -457,10 +459,12 @@ static void transfer_by_intersection(Mesh* old_mesh, Mesh* new_mesh,
 void transfer_densities_and_conserve_swap(Mesh* old_mesh,
     TransferOpts const& opts, Mesh* new_mesh, LOs keys2edges, LOs keys2prods,
     LOs prods2new_ents, LOs same_ents2old_ents, LOs same_ents2new_ents) {
+  require_same_tdim_sdim(*old_mesh);
+  require_same_tdim_sdim(*new_mesh);
   if (!has_densities_or_conserved(old_mesh, opts)) return;
   auto init_cavs = form_initial_cavs(
       old_mesh, new_mesh, EDGE, keys2edges, keys2prods, prods2new_ents);
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   for (Int i = 0; i < old_mesh->ntags(dim); ++i) {
     auto tagbase = old_mesh->get_tag(dim, i);
     if (should_conserve(old_mesh, opts, dim, tagbase) ||
@@ -490,6 +494,8 @@ void transfer_densities_and_conserve_swap(Mesh* old_mesh,
 void transfer_densities_and_conserve_coarsen(Mesh* old_mesh,
     TransferOpts const& opts, Mesh* new_mesh, LOs keys2verts, Adj keys2doms,
     LOs prods2new_ents, LOs same_ents2old_ents, LOs same_ents2new_ents) {
+  require_same_tdim_sdim(*old_mesh);
+  require_same_tdim_sdim(*new_mesh);
   if (!has_densities_or_conserved(old_mesh, opts)) return;
   auto keys2prods = keys2doms.a2ab;
   auto init_cavs = form_initial_cavs(
@@ -497,7 +503,7 @@ void transfer_densities_and_conserve_coarsen(Mesh* old_mesh,
   auto bdry_keys2doms = keys2doms;
   auto cavs = separate_cavities(
       old_mesh, new_mesh, init_cavs, VERT, keys2verts, &bdry_keys2doms);
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   for (Int i = 0; i < old_mesh->ntags(dim); ++i) {
     auto tagbase = old_mesh->get_tag(dim, i);
     if (should_conserve(old_mesh, opts, dim, tagbase) ||
@@ -531,6 +537,8 @@ void transfer_densities_and_conserve_coarsen(Mesh* old_mesh,
 void transfer_conserve_motion(Mesh* old_mesh, TransferOpts const& opts,
     Mesh* new_mesh, LOs keys2verts, Graph keys2elems, LOs same_ents2old_ents,
     LOs same_ents2new_ents) {
+  require_same_tdim_sdim(*old_mesh);
+  require_same_tdim_sdim(*new_mesh);
   if (!should_conserve_any(old_mesh, opts)) return;
   auto keys2prods = keys2elems.a2ab;
   auto prods2new_ents = keys2elems.ab2b;
@@ -554,7 +562,8 @@ void transfer_conserve_motion(Mesh* old_mesh, TransferOpts const& opts,
 
 void fix_momentum_velocity_verts(
     Mesh* mesh, std::vector<ClassPair> const& class_pairs, Int comp) {
-  for (Int ent_dim = VERT; ent_dim <= mesh->dim(); ++ent_dim) {
+  require_same_tdim_sdim(*mesh);
+  for (Int ent_dim = VERT; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     auto ent_marks = mark_class_closures(mesh, ent_dim, class_pairs);
     auto comp_marks = multiply_each_by(ent_marks, I8(1 << comp));
     if (mesh->has_tag(ent_dim, "momentum_velocity_fixed")) {
@@ -576,8 +585,9 @@ static Read<I8> get_comps_are_fixed(Mesh* mesh) {
 }
 
 void setup_conservation_tags(Mesh* mesh, AdaptOpts const& opts) {
+  require_same_tdim_sdim(*mesh);
   auto& xfer_opts = opts.xfer_opts;
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   for (Int tagi = 0; tagi < mesh->ntags(dim); ++tagi) {
     auto tagbase = mesh->get_tag(dim, tagi);
     if (should_conserve(mesh, xfer_opts, dim, tagbase)) {
@@ -616,7 +626,7 @@ void setup_conservation_tags(Mesh* mesh, AdaptOpts const& opts) {
       conservation
  */
 static Graph get_elem_diffusion_graph(Mesh* mesh) {
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   OMEGA_H_CHECK(mesh->owners_have_all_upward(dim - 1));
   auto side_class_dims = mesh->get_array<I8>(dim - 1, "class_dim");
   auto sides_are_bdry = each_lt(side_class_dims, I8(dim));
@@ -637,7 +647,7 @@ static Graph get_elem_diffusion_graph(Mesh* mesh) {
 Reals diffuse_densities_once(
     Mesh* mesh, Graph g, Reals densities, Reals cell_sizes) {
   auto out = deep_copy(densities);
-  auto max_deg = mesh->dim() + 1;
+  auto max_deg = mesh->topo_dim() + 1;
   auto f = OMEGA_H_LAMBDA(LO e) {
     auto s = cell_sizes[e];
     for (auto ee = g.a2ab[e]; ee < g.a2ab[e + 1]; ++ee) {
@@ -655,7 +665,7 @@ Reals diffuse_densities_once(
     }
   };
   parallel_for(mesh->nelems(), f, "diffuse_densities");
-  return mesh->sync_array(mesh->dim(), Reals(out), 1);
+  return mesh->sync_array(mesh->topo_dim(), Reals(out), 1);
 }
 
 struct AllBounded : public AndFunctor {
@@ -715,7 +725,7 @@ static Reals diffuse_integrals_weighted(Mesh* mesh, Graph g,
 
 static void correct_density_error(Mesh* mesh, TransferOpts const& xfer_opts,
     Graph diffusion_graph, TagBase const* tagbase, bool verbose) {
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   auto density_name = tagbase->name();
   auto integral_name = xfer_opts.integral_map.find(density_name)->second;
   auto error_name = integral_name + "_error";
@@ -737,7 +747,7 @@ static void correct_density_error(Mesh* mesh, TransferOpts const& xfer_opts,
 
 void correct_momentum_error(Mesh* mesh, TransferOpts const& xfer_opts,
     Graph diffusion_graph, TagBase const* tagbase, bool verbose) {
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   auto ncomps = tagbase->ncomps();
   auto velocity_name = tagbase->name();
   auto momentum_name =
@@ -798,6 +808,7 @@ void correct_momentum_error(Mesh* mesh, TransferOpts const& xfer_opts,
 }
 
 void correct_integral_errors(Mesh* mesh, AdaptOpts const& opts) {
+  require_same_tdim_sdim(*mesh);
   auto& xfer_opts = opts.xfer_opts;
   if (!should_conserve_any(mesh, xfer_opts)) return;
   begin_code("correct_integral_errors");
@@ -809,7 +820,7 @@ void correct_integral_errors(Mesh* mesh, AdaptOpts const& opts) {
   auto verbose = opts.verbosity > SILENT;
   auto diffusion_graph = get_elem_diffusion_graph(mesh);
   auto elem_sizes = mesh->ask_sizes();
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   for (Int tagi = 0; tagi < mesh->ntags(dim); ++tagi) {
     auto tagbase = mesh->get_tag(dim, tagi);
     if (should_conserve(mesh, xfer_opts, dim, tagbase)) {

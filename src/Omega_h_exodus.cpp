@@ -254,7 +254,7 @@ group_field_components(std::vector<std::string> const& field_names) {
 }
 
 // Reads fields from an open Exodus file and adds them as mesh tags.
-// ent_dim: VERT for nodal fields, mesh->dim() for element fields.
+// ent_dim: VERT for nodal fields, mesh->topo_dim() for element fields.
 //
 // For distributed (sliced) reading, provide non-null slice_dist along with the
 // local slice offset (slice_offset) and local count (nslice). Each rank reads
@@ -275,7 +275,7 @@ static void read_fields(int exodus_file, Mesh* mesh, int time_step,
     obj_id = 0;
     field_label = "nodal";
   } else {
-    OMEGA_H_CHECK(ent_dim == mesh->dim());
+    OMEGA_H_CHECK(ent_dim == mesh->topo_dim());
     ex_var_type = EX_ELEM_BLOCK;
     nents = slice_dist ? nslice : mesh->nelems();
     obj_id = 1;
@@ -377,14 +377,13 @@ void read_element_fields(int exodus_file, Mesh* mesh, int time_step,
     std::string const& prefix, std::string const& postfix, bool verbose,
     bool merge_components) {
   read_fields(exodus_file, mesh, time_step, prefix, postfix, verbose,
-      merge_components, mesh->dim());
+      merge_components, mesh->topo_dim());
 }
 
 void read_mesh(int file, Mesh* mesh, bool verbose, int classify_with) {
   begin_code("exodus::read_mesh");
   ex_init_params init_params;
   CALL(ex_get_init_ext(file, &init_params));
-  int const file_dimension = ex_inquire_int(file, EX_INQ_DIM);
   if (verbose) {
     std::ostringstream oss;
     oss << "init params:\n";
@@ -429,6 +428,9 @@ void read_mesh(int file, Mesh* mesh, bool verbose, int classify_with) {
     int dim_from_type;
     Omega_h_Family family_from_type;
     get_elem_type_info(elem_type, &dim_from_type, &family_from_type);
+    if (dim_from_type != init_params.num_dim)
+      Omega_h_fail("exodus::read_mesh: block %d has topological dimension %d in spatial dimension %lld\n",
+          block_ids[i], dim_from_type, static_cast<long long>(init_params.num_dim));
     if (family_int == -1) family_int = family_from_type;
     OMEGA_H_CHECK_OP(family_int, ==, family_from_type);
     if (dim == -1) dim = dim_from_type;
@@ -659,7 +661,11 @@ Mesh read_sliced(filesystem::path const& path, CommPtr comm, bool verbose, int,
     int dim_from_type;
     Omega_h_Family family_from_type;
     get_elem_type_info(elem_type, &dim_from_type, &family_from_type);
-    OMEGA_H_CHECK_OP(dim_from_type, ==, dim);
+    if (dim_from_type != dim) {
+      CALL(ex_close(file));
+      Omega_h_fail("exodus::read_sliced: block %d has topological dimension %d in spatial dimension %d\n",
+          block_ids[i], dim_from_type, dim);
+    }
     if (family_int == -1) family_int = family_from_type;
     OMEGA_H_CHECK_OP(family_int, ==, family_from_type);
     auto deg = element_degree(Omega_h_Family(family_int), dim, VERT);
@@ -783,6 +789,7 @@ void write_nodal_fields(int exodus_file, Mesh* mesh, int time_step,
 void write(
     filesystem::path const& path, Mesh* mesh, bool verbose, int classify_with,
     FieldNames excludedNodalFields) {
+  require_same_tdim_sdim(*mesh);
   begin_code("exodus::write");
   auto comp_ws = int(sizeof(Real));
   auto io_ws = comp_ws;
@@ -791,7 +798,8 @@ void write(
   if (file < 0) Omega_h_fail("can't create Exodus file %s\n", path.c_str());
   auto title = "Omega_h " OMEGA_H_SEMVER " Exodus Output";
   std::set<LO> region_set;
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
+  auto space_dim = mesh->dim();
   auto elem_class_ids = mesh->get_array<ClassId>(dim, "class_id");
   auto h_elem_class_ids = HostRead<LO>(elem_class_ids);
   for (LO i = 0; i < h_elem_class_ids.size(); ++i) {
@@ -820,7 +828,7 @@ void write(
     oss << " comp_ws " << comp_ws << '\n';
     oss << " io_ws " << io_ws << '\n';
     oss << " Title " << title << '\n';
-    oss << " num_dim " << dim << '\n';
+    oss << " num_dim " << space_dim << '\n';
     oss << " num_nodes " << mesh->nverts() << '\n';
     oss << " num_elem " << mesh->nelems() << '\n';
     oss << " num_elem_blk " << nelem_blocks << '\n';
@@ -828,17 +836,17 @@ void write(
     oss << " num_side_sets " << nside_sets;
     std::cout << oss.str() << std::endl;
   }
-  CALL(ex_put_init(file, title, dim, mesh->nverts(), mesh->nelems(),
+  CALL(ex_put_init(file, title, space_dim, mesh->nverts(), mesh->nelems(),
       nelem_blocks, nnode_sets, nside_sets));
   Few<Write<Real>, 3> coord_blk;
-  for (Int i = 0; i < dim; ++i) coord_blk[i] = Write<Real>(mesh->nverts());
-  auto coords = mesh->coords();
+  for (Int i = 0; i < space_dim; ++i) coord_blk[i] = Write<Real>(mesh->nverts());
+  auto coords = mesh->coords_view();
   auto f0 = OMEGA_H_LAMBDA(LO i) {
-    for (Int j = 0; j < dim; ++j) coord_blk[j][i] = coords[i * dim + j];
+    for (Int j = 0; j < space_dim; ++j) coord_blk[j][i] = coords(i, j);
   };
   parallel_for(mesh->nverts(), f0, "copy_coords");
   HostRead<Real> h_coord_blk[3];
-  for (Int i = 0; i < dim; ++i) h_coord_blk[i] = HostRead<Real>(coord_blk[i]);
+  for (Int i = 0; i < space_dim; ++i) h_coord_blk[i] = HostRead<Real>(coord_blk[i]);
   CALL(ex_put_coord(file, h_coord_blk[0].data(), h_coord_blk[1].data(),
       h_coord_blk[2].data()));
   auto all_conn = mesh->ask_elem_verts();

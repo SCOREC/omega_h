@@ -1,3 +1,4 @@
+#include "coords_test.hpp"
 #include <iostream>
 
 #include "Omega_h_adapt.hpp"
@@ -13,24 +14,24 @@ using namespace Omega_h;
 
 void add_density_tag(Mesh* mesh) {
   auto density = Write<Real>(mesh->nelems());
-  auto elem_coords =
-      average_field(mesh, mesh->dim(), mesh->dim(), mesh->coords());
+  auto elem_coords_storage = test::element_centroids<2>(*mesh);
+  auto elem_coords = make_coords_view<2>(elem_coords_storage);
   auto f = OMEGA_H_LAMBDA(LO e) {
-    if (elem_coords[e * 2 + 1] > 0.5) {
+    if (elem_coords(e, 1) > 0.5) {
       density[e] = 1e-4;
     } else {
       density[e] = 1.0;
     }
   };
   parallel_for(mesh->nelems(), f);
-  mesh->add_tag(mesh->dim(), "density", 1, Reals(density));
+  mesh->add_tag(mesh->topo_dim(), "density", 1, Reals(density));
 }
 
 static void check_total_mass(Mesh* mesh) {
-  auto densities = mesh->get_array<Real>(mesh->dim(), "density");
+  auto densities = mesh->get_array<Real>(mesh->topo_dim(), "density");
   auto sizes = mesh->ask_sizes();
   Reals masses = multiply_each(densities, sizes);
-  auto owned_masses = mesh->owned_array(mesh->dim(), masses, 1);
+  auto owned_masses = mesh->owned_array(mesh->topo_dim(), masses, 1);
   auto expected_mass = 1.0 * 0.5 + 1e-4 * 0.5;
   auto mass = get_sum(mesh->comm(), owned_masses);
   if (!mesh->comm()->rank()) {
@@ -41,13 +42,13 @@ static void check_total_mass(Mesh* mesh) {
 
 static Vector<2> get_total_momentum(Mesh* mesh) {
   auto vert_velocities = mesh->get_array<Real>(VERT, "velocity");
-  auto elem_velocities = average_field(mesh, mesh->dim(),
+  auto elem_velocities = average_field(mesh, mesh->topo_dim(),
       LOs(mesh->nelems(), 0, 1), mesh->dim(), vert_velocities);
-  auto densities = mesh->get_array<Real>(mesh->dim(), "density");
+  auto densities = mesh->get_array<Real>(mesh->topo_dim(), "density");
   auto sizes = mesh->ask_sizes();
   Reals masses = multiply_each(densities, sizes);
   Reals momenta = multiply_each(elem_velocities, masses);
-  auto owned_momenta = mesh->owned_array(mesh->dim(), momenta, mesh->dim());
+  auto owned_momenta = mesh->owned_array(mesh->topo_dim(), momenta, mesh->dim());
   Vector<2> total;
   repro_sum(mesh->comm(), owned_momenta, mesh->dim(), &total[0]);
   return total;
@@ -68,7 +69,7 @@ int main(int argc, char** argv) {
   mesh.set_parting(OMEGA_H_ELEM_BASED);
   add_density_tag(&mesh);
   auto velocity = Write<Real>(mesh.nverts() * mesh.dim());
-  auto coords = mesh.coords();
+  auto coords = mesh.coords_view<2>();
   auto f = OMEGA_H_LAMBDA(LO vert) {
     auto x = get_vector<2>(coords, vert);
     auto x2 = x[0] - 0.3;

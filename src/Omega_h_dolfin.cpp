@@ -82,24 +82,27 @@ static void form_sharing(Mesh* mesh_osh, Int ent_dim,
 }
 
 void to_dolfin(dolfin::Mesh& mesh_dolfin, Mesh* mesh_osh) {
+  require_same_tdim_sdim(*mesh_osh);
   dolfin::MeshEditor editor;
   static char const* const cell_type_names[4] = {
       "point", "interval", "triangle", "tetrahedron"};
-  auto dim = mesh_osh->dim();
+  auto dim = mesh_osh->topo_dim();
   OMEGA_H_CHECK(mesh_osh->parting() == OMEGA_H_ELEM_BASED);
   std::map<std::int32_t, std::set<unsigned int>> shared_verts;
   form_sharing(mesh_osh, VERT, &shared_verts);
-  editor.open(mesh_dolfin, cell_type_names[dim], dim, dim);
+  auto space_dim = mesh_osh->dim();
+  editor.open(mesh_dolfin, cell_type_names[dim], dim, space_dim);
   auto nverts = mesh_osh->nverts();
   auto nverts_global = mesh_osh->nglobal_ents(VERT);
   editor.init_vertices_global(nverts, nverts_global);
   auto d_vert_globals = mesh_osh->globals(VERT);
   auto h_vert_globals = HostRead<GO>(d_vert_globals);
-  auto d_coords = mesh_osh->coords();
-  auto h_coords = HostRead<Real>(d_coords);
+  auto d_coords = mesh_osh->coords_view();
+  auto h_coords_storage = HostRead<Real>(mesh_osh->retain_coords_storage());
+  auto h_coords = make_coords_view<>(h_coords_storage, d_coords.extent(1));
   for (LO i_osh = 0; i_osh < nverts; ++i_osh) {
     editor.add_vertex_global(i_osh, h_vert_globals[i_osh],
-        dolfin::Point(dim, &h_coords[i_osh * dim]));
+        dolfin::Point(space_dim, &h_coords(i_osh, 0)));
   }
   auto ncells = mesh_osh->nelems();
   auto ncells_global = mesh_osh->nglobal_ents(dim);
@@ -175,7 +178,8 @@ void from_dolfin(Mesh* mesh_osh, dolfin::Mesh const& mesh_dolfin) {
   auto& topology = mesh_dolfin.topology();
   auto& geometry = mesh_dolfin.geometry();
   OMEGA_H_CHECK(geometry.degree() == 1);
-  OMEGA_H_CHECK(topology.dim() == geometry.dim());
+  if (topology.dim() != geometry.dim())
+    Omega_h_fail("from_dolfin: embedded meshes are unsupported\n");
   auto dim = Int(topology.dim());
   auto nverts = LO(topology.size(VERT));
   auto nelems = LO(topology.size(dim));
@@ -216,7 +220,7 @@ void from_dolfin(
   auto vector = function.vector();
   auto dofmap = function_space->dofmap();
   auto mesh_dolfin = function_space->mesh();
-  for (Int ent_dim = 0; ent_dim <= mesh_osh->dim(); ++ent_dim) {
+  for (Int ent_dim = 0; ent_dim <= mesh_osh->topo_dim(); ++ent_dim) {
     auto ndofs_per_ent = dofmap->num_entity_dofs(ent_dim);
     if (ndofs_per_ent == 0) continue;
     auto nents = mesh_osh->nents(ent_dim);

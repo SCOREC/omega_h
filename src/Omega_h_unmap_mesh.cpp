@@ -69,7 +69,7 @@ void unmap_owners(Mesh* old_mesh, Mesh* new_mesh, Int ent_dim,
 
 void unmap_parents(Mesh* old_mesh, Mesh* new_mesh,
     LOs new_ents2old_ents_a[], Few<LOs, 4> old_ents2new_ents) {
-  for (Int ent_dim = 1; ent_dim <= new_mesh->dim(); ++ent_dim) {
+  for (Int ent_dim = 1; ent_dim <= new_mesh->topo_dim(); ++ent_dim) {
     auto new_ents2old_ents = new_ents2old_ents_a[ent_dim];
     auto nnew_ents = new_ents2old_ents.size();
     Write<LO> new_parent_idx(nnew_ents, -1, "parent idx");
@@ -93,7 +93,7 @@ void unmap_parents(Mesh* old_mesh, Mesh* new_mesh,
 }
 
 void unmap_leaves(Mesh* new_mesh) {
-  for (Int ent_dim = 1; ent_dim <= new_mesh->dim(); ++ent_dim) {
+  for (Int ent_dim = 1; ent_dim <= new_mesh->topo_dim(); ++ent_dim) {
     Write<Byte> leaf(new_mesh->nents(ent_dim));
     auto is_ent_leaf = new_mesh->ask_leaves(ent_dim);
     auto children = new_mesh->ask_children(ent_dim, ent_dim);
@@ -115,7 +115,7 @@ void unmap_mesh(Mesh* mesh, LOs new_ents2old_ents[]) {
   new_mesh.set_verts(nnew_verts);
   LOs old_lows2new_lows;
   Few<LOs, 4> old_ents2new_ents;
-  for (Int ent_dim = 0; ent_dim <= mesh->dim(); ++ent_dim) {
+  for (Int ent_dim = 0; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     if (ent_dim > VERT) {
       unmap_down(mesh, &new_mesh, ent_dim, new_ents2old_ents[ent_dim],
           old_lows2new_lows);

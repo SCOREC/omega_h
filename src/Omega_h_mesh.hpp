@@ -3,7 +3,10 @@
 
 #include <Omega_h_adj.hpp>
 #include <Omega_h_comm.hpp>
+#include <Omega_h_coords_view.hpp>
 #include <Omega_h_dist.hpp>
+#include <Omega_h_element.hpp>
+#include <Omega_h_for.hpp>
 #include <Omega_h_library.hpp>
 #include <Omega_h_tag.hpp>
 #include <array>
@@ -40,14 +43,22 @@ class Mesh {
   void set_comm(CommPtr const& comm);
   void set_family(Omega_h_Family family);
   void set_matched(I8 is_matched);
+  // Set both dimensions once, before adding entities. The one-argument
+  // form sets the topological and spatial dimensions to the same value.
   virtual void set_dim(Int dim_in);
+  virtual void set_dim(Int topo_dim_in, Int space_dim_in);
   void set_verts(LO nverts_in);
   void set_ents(Int ent_dim, Adj down);
   void set_parents(Int ent_dim, Parents parents);
   Library* library() const;
   CommPtr comm() const;
   Omega_h_Parting parting() const;
-  virtual inline Int dim() const {
+  // Number of coordinates per vertex.
+  virtual Int dim() const {
+    return space_dim_ < 0 ? topo_dim() : space_dim_;
+  }
+  // Dimension of the mesh elements (2 for triangles, 3 for tetrahedra).
+  Int topo_dim() const {
     OMEGA_H_CHECK(0 <= dim_ && dim_ <= 3);
     return dim_;
   }
@@ -271,10 +282,33 @@ class Mesh {
 protected:
   Int dim_;
 
+ private:
+  Int space_dim_ = -1;
+
  public:
   void add_coords(Reals array);
+  // Shares ownership of the current coordinate allocation. Keep the returned
+  // array alive if you need to use a coordinate view after changing the mesh's
+  // coordinates or destroying the mesh.
+  Reals retain_coords_storage() const;
+  // The view does not own its coordinates. Replacing the mesh coordinates or
+  // destroying the mesh can invalidate it.
+  template <std::size_t N = dynamic_extent>
+  CoordsView<N> coords_view() const & {
+    auto storage = retain_coords_storage();
+    return make_coords_view<N>(storage, dim());
+  }
+  template <std::size_t N = dynamic_extent>
+  CoordsView<N> coords_view() const && = delete;
+  template <std::size_t N = dynamic_extent>
+  void set_coords(Reals storage) {
+    (void)make_coords_view<N>(storage, dim());
+    if (storage.size() != nverts() * dim())
+      Omega_h_fail("set_coords: coordinate count differs from nverts * dim()\n");
+    set_tag<Real>(VERT, "coordinates", storage);
+  }
+  OMEGA_H_DEPRECATED("use coords_view(); raw coordinates require dim() == topo_dim()")
   Reals coords() const;
-  void set_coords(Reals const& array);
   Read<GO> globals(Int dim) const;
   Reals ask_lengths();
   Reals ask_qualities();
@@ -387,6 +421,13 @@ class ScopedChangeRCFieldsToMesh {
 bool can_print(Mesh* mesh);
 
 Real repro_sum_owned(Mesh* mesh, Int dim, Reals a);
+
+// Available for coordinate views with a runtime extent or an extent of 1, 2, or 3.
+template <std::size_t N>
+Reals average_coords(Mesh* mesh, Int ent_dim, LOs a2e, CoordsView<N> coords);
+
+template <std::size_t N>
+Reals average_coords(Mesh* mesh, Int ent_dim, CoordsView<N> coords);
 
 Reals average_field(Mesh* mesh, Int dim, LOs a2e, Int ncomps, Reals v2x);
 Reals average_field(Mesh* mesh, Int dim, Int ncomps, Reals v2x);

@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
   auto mesh = gmsh::read(path + "/" + name + ".msh", world);
   mesh.set_parting(OMEGA_H_GHOSTED);
   auto surface_info = get_surface_info(&mesh);
-  if (mesh.dim() == 3) {
+  if (mesh.topo_dim() == 3) {
     auto vert_normals = map_onto(surface_info.surf_vert_normals,
         surface_info.surf_vert2vert, mesh.nverts(), 0.0, mesh.dim());
     mesh.add_tag(VERT, "normal", mesh.dim(), vert_normals);

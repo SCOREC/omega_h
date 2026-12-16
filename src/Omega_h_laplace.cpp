@@ -17,7 +17,7 @@ Reals solve_laplacian(
   auto comm = mesh->comm();
   auto state = initial;
   auto star = mesh->ask_star(VERT);
-  auto interior = mark_by_class_dim(mesh, VERT, mesh->dim());
+  auto interior = mark_by_class_dim(mesh, VERT, mesh->topo_dim());
   auto boundary = invert_marks(interior);
   auto b2v = collect_marked(boundary);
   auto weights = Reals(star.ab2b.size(), 1.0);

@@ -334,8 +334,8 @@ void read_tag_impl<Real>(std::istream& stream, Mesh* mesh, LO size, Int ncomps,
   // special case for reading real tags only
   // undo the resizes done in write_tag()
   if (array_type == ArrayType::SymmetricSquareMatrix) {
-    array = resize_symms(array, 3, mesh->dim());
-    ncomps = symm_ncomps(mesh->dim());
+    array = resize_symms(array, 3, mesh->topo_dim());
+    ncomps = symm_ncomps(mesh->topo_dim());
   }
   if (is_rc_tag(name)) {
     mesh->set_rc_from_mesh_array(ent_dim, ncomps, class_ids, name, array);
@@ -763,7 +763,8 @@ void write_vtkfile_vtu_start_tag(std::ostream& stream, bool compress) {
 void write_vtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
     TagSet const& tags, bool compress) {
   OMEGA_H_TIME_FUNCTION;
-  default_dim(mesh->dim(), &cell_dim);
+  default_dim(mesh->topo_dim(), &cell_dim);
+  require_same_tdim_sdim(*mesh);
   verify_vtk_tagset(mesh, cell_dim, tags);
   write_vtkfile_vtu_start_tag(stream, compress);
   stream << "<UnstructuredGrid>\n";
@@ -772,14 +773,14 @@ void write_vtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
   write_connectivity(stream, mesh, cell_dim, compress);
   stream << "</Cells>\n";
   stream << "<Points>\n";
-  auto coords = mesh->coords();
+  auto coords = mesh->retain_coords_storage();
   write_array(stream, "coordinates", 3, resize_vectors(coords, mesh->dim(), 3),
       compress);
   stream << "</Points>\n";
   stream << "<PointData>\n";
   /* globals go first so read_vtu() knows where to find them */
   if (mesh->has_tag(VERT, "global") && tags[VERT].count("global")) {
-    write_tag(stream, mesh->get_tag<GO>(VERT, "global"), mesh->dim(), VERT,
+    write_tag(stream, mesh->get_tag<GO>(VERT, "global"), mesh->topo_dim(), VERT,
         compress);
   }
   write_locals_and_owners(stream, mesh, VERT, tags, compress);
@@ -787,7 +788,7 @@ void write_vtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
     auto tag = mesh->get_tag(VERT, i);
     if (tag->name() != "coordinates" && tag->name() != "global" &&
         tags[VERT].count(tag->name())) {
-      write_tag(stream, tag, mesh->dim(), VERT, compress);
+      write_tag(stream, tag, mesh->topo_dim(), VERT, compress);
     }
   }
   stream << "</PointData>\n";
@@ -795,7 +796,7 @@ void write_vtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
   /* globals go first so read_vtu() knows where to find them */
   if (mesh->has_tag(cell_dim, "global") &&
       tags[size_t(cell_dim)].count("global")) {
-    write_tag(stream, mesh->get_tag<GO>(cell_dim, "global"), mesh->dim(),
+    write_tag(stream, mesh->get_tag<GO>(cell_dim, "global"), mesh->topo_dim(),
         cell_dim, compress);
   }
   write_locals_and_owners(stream, mesh, cell_dim, tags, compress);
@@ -805,7 +806,7 @@ void write_vtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
   for (Int i = 0; i < mesh->ntags(cell_dim); ++i) {
     auto tag = mesh->get_tag(cell_dim, i);
     if (tag->name() != "global" && tags[size_t(cell_dim)].count(tag->name())) {
-      write_tag(stream, tag, mesh->dim(), cell_dim, compress);
+      write_tag(stream, tag, mesh->topo_dim(), cell_dim, compress);
     }
   }
   stream << "</CellData>\n";
@@ -992,13 +993,13 @@ void write_vtu(filesystem::path const& filename, Mesh* mesh, Int cell_dim,
 
 void write_vtu(
     std::string const& filename, Mesh* mesh, Int cell_dim, bool compress) {
-  default_dim(mesh->dim(), &cell_dim);
+  default_dim(mesh->topo_dim(), &cell_dim);
   write_vtu(
       filename, mesh, cell_dim, get_all_vtk_tags(mesh, cell_dim), compress);
 }
 
 void write_vtu(std::string const& filename, Mesh* mesh, bool compress) {
-  write_vtu(filename, mesh, mesh->dim(), compress);
+  write_vtu(filename, mesh, mesh->topo_dim(), compress);
 }
 
 void write_pvtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
@@ -1023,7 +1024,7 @@ void write_pvtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
   stream << "</PPoints>\n";
   stream << "<PPointData>\n";
   if (mesh->has_tag(VERT, "global") && tags[VERT].count("global")) {
-    write_p_tag(stream, mesh->get_tag<GO>(VERT, "global"), mesh->dim());
+    write_p_tag(stream, mesh->get_tag<GO>(VERT, "global"), mesh->topo_dim());
   }
   if (tags[0].count("local")) {
     write_p_data_array2(stream, "local", 1, OMEGA_H_I32);
@@ -1035,14 +1036,14 @@ void write_pvtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
     auto tag = mesh->get_tag(VERT, i);
     if (tag->name() != "coordinates" && tag->name() != "global" &&
         tags[VERT].count(tag->name())) {
-      write_p_tag(stream, tag, mesh->dim());
+      write_p_tag(stream, tag, mesh->topo_dim());
     }
   }
   stream << "</PPointData>\n";
   stream << "<PCellData>\n";
   if (mesh->has_tag(cell_dim, "global") &&
       tags[size_t(cell_dim)].count("global")) {
-    write_p_tag(stream, mesh->get_tag<GO>(cell_dim, "global"), mesh->dim());
+    write_p_tag(stream, mesh->get_tag<GO>(cell_dim, "global"), mesh->topo_dim());
   }
   if (tags[size_t(cell_dim)].count("local")) {
     write_p_data_array2(stream, "local", 1, OMEGA_H_I32);
@@ -1057,7 +1058,7 @@ void write_pvtu(std::ostream& stream, Mesh* mesh, Int cell_dim,
   for (Int i = 0; i < mesh->ntags(cell_dim); ++i) {
     auto tag = mesh->get_tag(cell_dim, i);
     if (tag->name() != "global" && tags[size_t(cell_dim)].count(tag->name())) {
-      write_p_tag(stream, tag, mesh->dim());
+      write_p_tag(stream, tag, mesh->topo_dim());
     }
   }
   stream << "</PCellData>\n";
@@ -1118,7 +1119,7 @@ void read_pvtu(filesystem::path const& pvtupath, CommPtr comm, I32* npieces_out,
 void write_parallel(filesystem::path const& path, Mesh* mesh, Int cell_dim,
     TagSet const& tags, bool compress) {
   ScopedTimer timer("vtk::write_parallel");
-  default_dim(mesh->dim(), &cell_dim);
+  default_dim(mesh->topo_dim(), &cell_dim);
   ask_for_mesh_tags(mesh, tags);
   auto const rank = mesh->comm()->rank();
   if (rank == 0) {
@@ -1141,14 +1142,14 @@ void write_parallel(filesystem::path const& path, Mesh* mesh, Int cell_dim,
 
 void write_parallel(
     std::string const& path, Mesh* mesh, Int cell_dim, bool compress) {
-  default_dim(mesh->dim(), &cell_dim);
+  default_dim(mesh->topo_dim(), &cell_dim);
   ScopedChangeRCFieldsToMesh rc_to_mesh(*mesh);
   write_parallel(
       path, mesh, cell_dim, get_all_vtk_tags(mesh, cell_dim), compress);
 }
 
 void write_parallel(std::string const& path, Mesh* mesh, bool compress) {
-  write_parallel(path, mesh, mesh->dim(), compress);
+  write_parallel(path, mesh, mesh->topo_dim(), compress);
 }
 
 void read_parallel(filesystem::path const& pvtupath, CommPtr comm, Mesh* mesh) {
@@ -1277,7 +1278,7 @@ Writer::Writer(filesystem::path const& root_path, Mesh* mesh, Int cell_dim,
       compress_(compress),
       step_(0),
       pvd_pos_(0) {
-  default_dim(mesh_->dim(), &cell_dim_);
+  default_dim(mesh_->topo_dim(), &cell_dim_);
   auto const comm = mesh->comm();
   auto const rank = comm->rank();
   if (rank == 0) {
@@ -1322,7 +1323,7 @@ FullWriter::FullWriter(filesystem::path const& root_path, Mesh* mesh,
     filesystem::create_directory(root_path);
   }
   comm->barrier();
-  for (Int i = EDGE; i <= mesh->dim(); ++i) {
+  for (Int i = EDGE; i <= mesh->topo_dim(); ++i) {
     writers_.push_back(Writer(root_path / dimensional_plural_name(i), mesh, i,
         restart_time, compress));
   }

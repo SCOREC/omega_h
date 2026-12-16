@@ -377,12 +377,12 @@ void migrate_matches(Mesh* mesh, Mesh* new_mesh, Int const d,
 void migrate_mesh(
     Mesh* mesh, Dist new_elems2old_owners, Omega_h_Parting mode, bool verbose) {
   OMEGA_H_TIME_FUNCTION;
-  for (Int d = 0; d <= mesh->dim(); ++d) {
+  for (Int d = 0; d <= mesh->topo_dim(); ++d) {
     OMEGA_H_CHECK(mesh->has_tag(d, "global"));
   }
   auto new_mesh = mesh->copy_meta();
   auto comm = mesh->comm();
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   if (verbose) print_migrate_stats(comm, new_elems2old_owners);
   Dist new_ents2old_owners = new_elems2old_owners;
   auto old_owners2new_ents = new_ents2old_owners.invert();
@@ -414,7 +414,7 @@ void migrate_mesh(
   }
 
   *mesh = new_mesh;
-  for (Int d = 0; d <= mesh->dim(); ++d) {
+  for (Int d = 0; d <= mesh->topo_dim(); ++d) {
     OMEGA_H_CHECK(mesh->has_tag(d, "global"));
   }
 

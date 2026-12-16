@@ -12,16 +12,21 @@ void bcast_mesh(Mesh* mesh, CommPtr new_comm, bool is_source) {
   if (is_source) family = mesh->family();
   new_comm->bcast(family);
   if (!is_source) mesh->set_family(Omega_h_Family(family));
-  I32 dim;
-  if (is_source) dim = mesh->dim();
-  new_comm->bcast(dim);
-  if (!is_source) mesh->set_dim(dim);
+  I32 topo_dim;
+  I32 space_dim;
+  if (is_source) {
+    topo_dim = mesh->topo_dim();
+    space_dim = mesh->dim();
+  }
+  new_comm->bcast(topo_dim);
+  new_comm->bcast(space_dim);
+  if (!is_source) mesh->set_dim(topo_dim, space_dim);
   I32 parting;
   if (is_source) parting = mesh->parting();
   new_comm->bcast(parting);
   if (!is_source) mesh->set_parting(Omega_h_Parting(parting));
   if (!is_source) mesh->set_verts(0);
-  for (Int d = 0; d <= dim; ++d) {
+  for (Int d = 0; d <= topo_dim; ++d) {
     if (d > VERT && !is_source) {
       Adj down(LOs({}));
       if (d - 1 != VERT) down.codes = Read<I8>({});

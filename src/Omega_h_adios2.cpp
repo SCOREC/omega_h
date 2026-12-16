@@ -181,7 +181,7 @@ static void write_meta(adios2::IO &io, adios2::Engine &writer, Mesh* mesh, std::
   write_value(io, writer, mesh->comm(), (int32_t)writer_version, name);
   name=pref+"family";
   write_value(io, writer, mesh->comm(), (int32_t)mesh->family(), name);
-  name=pref+"dim"; write_value(io, writer, mesh->comm(), (int32_t)mesh->dim(), name);
+  name=pref+"dim"; write_value(io, writer, mesh->comm(), (int32_t)mesh->topo_dim(), name);
   name=pref+"comm_size";  write_value(io, writer, mesh->comm(), mesh->comm()->size(), name);
   name=pref+"rank"; write_value(io, writer, mesh->comm(), mesh->comm()->rank(), name);
   name=pref+"parting"; write_value(io, writer, mesh->comm(), (int32_t)mesh->parting(), name);
@@ -472,7 +472,7 @@ static void write_parents(adios2::IO &io, adios2::Engine &writer, Mesh* mesh, st
   std::string name = "";
   if (has_parents) 
   {
-    for (int32_t d = 0; d <= mesh->dim(); ++d) 
+    for (int32_t d = 0; d <= mesh->topo_dim(); ++d)
     {
       auto parents = mesh->ask_parents(d);
       name = pref+"parent/"+to_string(d)+"/idx";
@@ -494,7 +494,7 @@ static void read_parents(adios2::IO &io, adios2::Engine &reader, Mesh* mesh, std
   if (has_parents) 
   {
     std::string name = "";
-    for (int32_t d = 0; d <= mesh->dim(); ++d) 
+    for (int32_t d = 0; d <= mesh->topo_dim(); ++d)
     {
       Parents parents;
       name = pref+"parent/"+to_string(d)+"/idx";
@@ -509,15 +509,16 @@ static void read_parents(adios2::IO &io, adios2::Engine &reader, Mesh* mesh, std
 void write_mesh(adios2::IO &io, adios2::Engine & writer,
                   Mesh* mesh, std::string pref)
 {
+  require_same_tdim_sdim(*mesh);
   write_meta(io, writer, mesh, pref);
   int32_t nverts = mesh->nverts();
   std::string name=pref+"nverts";
   write_value(io, writer, mesh->comm(), nverts, name);
 
-  for (int32_t d = 1; d <= mesh->dim(); ++d)
+  for (int32_t d = 1; d <= mesh->topo_dim(); ++d)
     write_down(io, writer, mesh, d, pref);
 
-  for (Int d = 0; d <= mesh->dim(); ++d)
+  for (Int d = 0; d <= mesh->topo_dim(); ++d)
   {
     write_tags(io, writer, mesh, d, pref);
     write_part_boundary(io, writer, mesh, d, pref);
@@ -583,10 +584,10 @@ Mesh read(filesystem::path const& path, Library* lib, std::string pref)
   read_value(io, reader, lib->world(), &nverts, name);
   mesh.set_verts(nverts);
 
-  for (Int d = 1; d <= mesh.dim(); ++d)
+  for (Int d = 1; d <= mesh.topo_dim(); ++d)
     read_down(io, reader, &mesh, d, pref);
 
-  for (Int d = 0; d <= mesh.dim(); ++d)
+  for (Int d = 0; d <= mesh.topo_dim(); ++d)
   {
     read_tags(io, reader, &mesh, d, pref);
     read_part_boundary(io, reader, &mesh, d, pref);

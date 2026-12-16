@@ -193,6 +193,16 @@ if(Omega_h_USE_Kokkos)
   list(APPEND Omega_h_SOURCES Omega_h_pool_kokkos.cpp)
 endif()
 
+# Apply to this directory's library, tools, and tests, not to downstream targets.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|IntelLLVM|NVIDIA")
+  if(Kokkos_ENABLE_CUDA)
+    # nvcc_wrapper accepts the two-token spelling; nvcc also supports it.
+    add_compile_options("SHELL:-Xcompiler -Werror=deprecated-declarations")
+  else()
+    add_compile_options(-Werror=deprecated-declarations)
+  endif()
+endif()
+
 add_library(omega_h ${Omega_h_SOURCES})
 add_library(Omega_h::omega_h ALIAS omega_h)
 
@@ -348,6 +358,10 @@ osh_add_util(ascii_vtk2osh)
 set(ENABLE_CTEST_MEMPOOL OFF CACHE BOOL "Run tests with the Kokkos mempool enabled")
 
 if(BUILD_TESTING)
+  if(UNIX)
+    add_test(NAME coords_api_lint COMMAND sh ${PROJECT_SOURCE_DIR}/tools/lint/check_coords.sh)
+    set_tests_properties(coords_api_lint PROPERTIES LABELS lint)
+  endif()
   # Create test output directory in build tree to avoid polluting source tree
   set(TEST_OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/test_output)
   file(MAKE_DIRECTORY ${TEST_OUTPUT_DIR})
@@ -527,7 +541,10 @@ if(BUILD_TESTING)
 
   osh_add_exe(load_2d)
   list(APPEND TEST_EXES load_2d)
-  will_fail_test_func(load_2d_box_100 1 ./load_2d box_100.osh)
+  add_test(NAME load_2d_box_100
+    COMMAND ${CMAKE_COMMAND} -E env $<TARGET_FILE:load_2d> box_100.osh)
+  set_tests_properties(load_2d_box_100 PROPERTIES
+    WILL_FAIL TRUE LABELS mesh FIXTURES_REQUIRED smoke_test_osh_scale)
 
   osh_add_exe(osh_scale2d)
   list(APPEND TEST_EXES osh_scale2d)
@@ -765,6 +782,7 @@ endif()
 bob_config_header("${CMAKE_CURRENT_BINARY_DIR}/Omega_h_config.h")
 set(Omega_h_HEADERS
   Omega_h_mdspan.hpp
+  Omega_h_coords_view.hpp
   "${CMAKE_CURRENT_BINARY_DIR}/Omega_h_config.h"
   Omega_h_adapt.hpp
   Omega_h_adj.hpp

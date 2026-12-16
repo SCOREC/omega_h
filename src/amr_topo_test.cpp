@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
   Omega_h::LOs p2mds2({0});
   Omega_h::Few<Omega_h::LOs, 4> p2mds({p2mds0, p2mds1, p2mds2, empty});
   Omega_h::Few<Omega_h::LOs, 4> mds2p;
-  for (Omega_h::Int dim = 0; dim <= mesh.dim(); ++dim) {
+  for (Omega_h::Int dim = 0; dim <= mesh.topo_dim(); ++dim) {
     if (p2mds[dim].exists()) {
       mds2p[dim] = Omega_h::invert_injective_map(p2mds[dim], mesh.nents(dim));
     }
