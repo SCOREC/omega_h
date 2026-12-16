@@ -106,22 +106,25 @@ Mesh read(filesystem::path const& basename, CommPtr comm) {
 }
 
 void write(filesystem::path const& basename, Mesh* mesh) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_CHECK(mesh->comm()->size() == 1);
-  OMEGA_H_CHECK(mesh->dim() == 2);
+  OMEGA_H_CHECK(mesh->topo_dim() == 2);
 
   auto node_path = basename.string() + ".node";
   auto ele_path = basename.string() + ".ele";
 
   auto nverts = mesh->nverts();
   auto nelems = mesh->nelems();
-  auto dim = mesh->dim();
-  auto coords = mesh->coords();
+  auto dim = mesh->topo_dim();
+  auto coords = mesh->coords_view<2>();
   auto e2v = mesh->ask_elem_verts();
 
   auto exposed_sides = mark_exposed_sides(mesh);
   auto exposed_nodes = mark_down(mesh, dim - 1, 0, exposed_sides);
 
-  HostRead<Real> h_coords(coords);
+  auto h_coords_storage = HostRead<Real>(mesh->retain_coords_storage());
+
+  auto h_coords = make_coords_view<2>(h_coords_storage);
   HostRead<LO> h_e2v(e2v);
   HostRead<I8> h_exposed(exposed_nodes);
 
@@ -133,8 +136,8 @@ void write(filesystem::path const& basename, Mesh* mesh) {
   node_stream.precision(std::numeric_limits<Real>::max_digits10);
   node_stream << nverts << " 2 0 1\n";
   for (LO i = 0; i < nverts; ++i) {
-    node_stream << i + 1 << " " << h_coords[i * dim] << " "
-                << h_coords[i * dim + 1] << " "
+    node_stream << i + 1 << " " << h_coords(i, 0) << " "
+                << h_coords(i, 1) << " "
                 << static_cast<int>(h_exposed[i]) << "\n";
   }
   node_stream << "\n";

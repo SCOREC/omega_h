@@ -20,7 +20,7 @@ Reals compute_flip_normals_dim(Mesh* mesh, Bytes sides_are_exposed,
   auto v2s = mesh->ask_up(VERT, side_dim);
   auto sv2v = mesh->ask_verts_of(side_dim);
   auto verts_that_matter = collect_marked(verts_matter);
-  auto coords = mesh->coords();
+  auto coords = mesh->coords_view<dim>();
   auto out = Write<Real>(mesh->nverts() * dim, 0.0);
   auto const threshold_copy = simple_algorithm_threshold;
   auto sides_are_exposed_copy = sides_are_exposed;
@@ -71,12 +71,12 @@ Bytes prevent_coarsen_flip2_dim(Mesh* mesh,
     Reals vert_normals, LOs cands2edges, Bytes cand_codes,
     Real epsilon = OMEGA_H_EPSILON) {  // below this value a dot product is
                                        // considered negative
-  OMEGA_H_CHECK(mesh->dim() == dim);
+  OMEGA_H_CHECK(mesh->topo_dim() == dim);
   constexpr auto side_dim = dim - 1;
   auto ev2v = mesh->ask_verts_of(EDGE);
   auto sv2v = mesh->ask_verts_of(side_dim);
   auto v2s = mesh->ask_up(VERT, side_dim);
-  auto coords = mesh->coords();
+  auto coords = mesh->coords_view<dim>();
   auto ncands = cands2edges.size();
   auto out = Write<Byte>(ncands);
   auto f = OMEGA_H_LAMBDA(LO cand) {
@@ -138,10 +138,11 @@ Bytes prevent_coarsen_flip_dim(
 }
 
 Bytes prevent_coarsen_flip(Mesh* mesh, LOs cands2edges, Bytes cand_codes) {
-  if (mesh->dim() == 3) {
+  require_same_tdim_sdim(*mesh);
+  if (mesh->topo_dim() == 3) {
     return prevent_coarsen_flip_dim<3>(mesh, cands2edges, cand_codes);
   }
-  if (mesh->dim() == 2) {
+  if (mesh->topo_dim() == 2) {
     return prevent_coarsen_flip_dim<2>(mesh, cands2edges, cand_codes);
   }
   return cand_codes;

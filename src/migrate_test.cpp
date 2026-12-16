@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
   const int dim = 2;
   auto mesh = build_box(world, OMEGA_H_SIMPLEX, 1., 1., 0., 2, 2, 0);
   assert(mesh.nglobal_ents(dim) == 8);
-  assert(mesh.dim() == dim);
+  assert(mesh.topo_dim() == dim);
   Omega_h::vtk::write_parallel("box_before.vtk", &mesh, dim);
   const int rank = world->rank();
 
@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
   } else {
     OMEGA_H_CHECK(mesh.nelems()==3);
   }
-  Omega_h::vtk::write_parallel("box_after.vtk", &mesh, mesh.dim());
+  Omega_h::vtk::write_parallel("box_after.vtk", &mesh, mesh.topo_dim());
   return 0;
 }
 

@@ -20,6 +20,7 @@ namespace Omega_h {
 void pybind11_mesh(py::module& m) {
   void (Mesh::*set_parting)(Omega_h_Parting, Int, bool) = &Mesh::set_parting;
   void (Mesh::*balance)(bool) = &Mesh::balance;
+  void (Mesh::*set_dim)(Int) = &Mesh::set_dim;
   py::class_<Omega_h::Mesh, std::shared_ptr<Omega_h::Mesh>>(m, "OmegaHMesh")
     .def(py::init<>(), "Default constructor")
     .def(py::init([](std::shared_ptr<Omega_h::Library> lib) {
@@ -44,10 +45,12 @@ void pybind11_mesh(py::module& m) {
     .def("comm", &Omega_h::Mesh::comm, py::keep_alive<0, 1>(),
          "Get the communicator (keeps mesh alive)")
 
-    .def("set_dim", &Omega_h::Mesh::set_dim, py::arg("dim"),
+    .def("set_dim", set_dim, py::arg("dim"),
          "Set mesh dimension")
 
-    .def("dim", &Omega_h::Mesh::dim, "Get mesh dimension")
+    .def("dim", &Omega_h::Mesh::dim, "Get spatial dimension")
+
+    .def("topo_dim", &Omega_h::Mesh::topo_dim, "Get topological dimension")
 
     .def("set_family", &Omega_h::Mesh::set_family, py::arg("family"),
          "Set mesh family (simplex, hypercube, etc.)")
@@ -73,7 +76,7 @@ void pybind11_mesh(py::module& m) {
     .def(
       "coords",
       [](const Omega_h::Mesh& mesh) {
-        auto coords = mesh.coords();
+        auto coords = mesh.retain_coords_storage();
         return omega_h_read_to_numpy(coords);
       },
       "Get mesh coordinates as numpy array")

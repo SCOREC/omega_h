@@ -202,8 +202,9 @@ static void write_meta(
     std::ostream& stream, Mesh const* mesh, bool needs_swapping) {
   auto family = I8(mesh->family());
   write_value(stream, family, needs_swapping);
-  auto dim = I8(mesh->dim());
+  auto dim = I8(mesh->topo_dim());
   write_value(stream, dim, needs_swapping);
+  write_value(stream, I8(mesh->dim()), needs_swapping);
   I32 comm_size = mesh->comm()->size();
   write_value(stream, comm_size, needs_swapping);
   I32 comm_rank = mesh->comm()->rank();
@@ -233,7 +234,11 @@ static void read_meta(
   }
   I8 dim;
   read_value(stream, dim, needs_swapping);
-  mesh->set_dim(Int(dim));
+  I8 sdim = dim;
+  if (version >= 12) {
+    read_value(stream, sdim, needs_swapping);
+  }
+  mesh->set_dim(Int(dim), Int(sdim));
   I32 comm_size;
   read_value(stream, comm_size, needs_swapping);
   OMEGA_H_CHECK(mesh->comm()->size() == comm_size);
@@ -406,7 +411,7 @@ void write(std::ostream& stream, Mesh* mesh) {
   write_meta(stream, mesh, needs_swapping);
   LO nverts = mesh->nverts();
   write_value(stream, nverts, needs_swapping);
-  for (Int d = 1; d <= mesh->dim(); ++d) {
+  for (Int d = 1; d <= mesh->topo_dim(); ++d) {
     auto down = mesh->ask_down(d, d - 1);
     write_array(stream, down.ab2b, is_compressed, needs_swapping);
     if (d > 1) {
@@ -414,7 +419,7 @@ void write(std::ostream& stream, Mesh* mesh) {
     }
   }
 
-  for (Int d = 0; d <= mesh->dim(); ++d) {
+  for (Int d = 0; d <= mesh->topo_dim(); ++d) {
     auto nsaved_tags = mesh->ntags(d) + mesh->nrctags(d);
     write_value(stream, nsaved_tags, needs_swapping);
     for (Int i = 0; i < mesh->ntags(d); ++i) {
@@ -433,7 +438,7 @@ void write(std::ostream& stream, Mesh* mesh) {
   I8 has_parents = mesh->has_any_parents();
   write_value(stream, has_parents, needs_swapping);
   if (has_parents) {
-    for (Int d = 0; d <= mesh->dim(); ++d) {
+    for (Int d = 0; d <= mesh->topo_dim(); ++d) {
       auto parents = mesh->ask_parents(d);
       write_array(stream, parents.parent_idx, is_compressed, needs_swapping);
       write_array(stream, parents.codes, is_compressed, needs_swapping);
@@ -461,7 +466,7 @@ void read(std::istream& stream, Mesh* mesh, I32 version) {
   LO nverts;
   read_value(stream, nverts, needs_swapping);
   mesh->set_verts(nverts);
-  for (Int d = 1; d <= mesh->dim(); ++d) {
+  for (Int d = 1; d <= mesh->topo_dim(); ++d) {
     Adj down;
     read_array(stream, down.ab2b, is_compressed, needs_swapping);
     if (d > 1) {
@@ -469,7 +474,7 @@ void read(std::istream& stream, Mesh* mesh, I32 version) {
     }
     mesh->set_ents(d, down);
   }
-  for (Int d = 0; d <= mesh->dim(); ++d) {
+  for (Int d = 0; d <= mesh->topo_dim(); ++d) {
     Int ntags;
     read_value(stream, ntags, needs_swapping);
     for (Int i = 0; i < ntags; ++i) {
@@ -482,6 +487,9 @@ void read(std::istream& stream, Mesh* mesh, I32 version) {
       mesh->set_owners(d, owners);
     }
   }
+  if (mesh->has_tag(VERT, "coordinates") &&
+      mesh->get_tagbase(VERT, "coordinates")->ncomps() != mesh->dim())
+    Omega_h_fail("binary::read: coordinates component count differs from spatial dimension (%d)\n", mesh->dim());
   if (version >= 8) {
     read_sets(stream, mesh, needs_swapping);
   }
@@ -489,7 +497,7 @@ void read(std::istream& stream, Mesh* mesh, I32 version) {
     I8 has_parents;
     read_value(stream, has_parents, needs_swapping);
     if (has_parents) {
-      for (Int d = 0; d <= mesh->dim(); ++d) {
+      for (Int d = 0; d <= mesh->topo_dim(); ++d) {
         Parents parents;
         read_array(stream, parents.parent_idx, is_compressed, needs_swapping);
         read_array(stream, parents.codes, is_compressed, needs_swapping);

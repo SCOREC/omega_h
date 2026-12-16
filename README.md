@@ -57,6 +57,11 @@ Omega\_h provides at least the following:
 
 ## Configuration
 
+Kokkos builds require Kokkos 4.4 or newer with bundled mdspan enabled
+(`Kokkos_ENABLE_IMPL_MDSPAN` in Kokkos 4.x).
+
+New `.osh` files use version 12. Older `.osh` files remain readable.
+
 Below we document some key CMake configuration options:
 
 #### Omega\_h\_USE\_MPI

@@ -94,7 +94,7 @@ static bool coarsen_ghosted(Mesh* mesh, AdaptOpts const& opts,
       &verts_are_cands, &vert_quals, &vert_rails);
   auto verts_are_keys = find_indset(mesh, VERT, vert_quals, verts_are_cands);
   Graph verts2cav_elems;
-  verts2cav_elems = mesh->ask_up(VERT, mesh->dim());
+  verts2cav_elems = mesh->ask_up(VERT, mesh->topo_dim());
   mesh->add_tag(VERT, "key", 1, verts_are_keys);
   mesh->add_tag(VERT, "collapse_quality", 1, vert_quals);
   mesh->add_tag(VERT, "collapse_rail", 1, vert_rails);
@@ -125,7 +125,7 @@ static void coarsen_element_based2(Mesh* mesh, AdaptOpts const& opts) {
   auto new_mesh = mesh->copy_meta();
   auto old_verts2new_verts = LOs();
   auto old_lows2new_lows = LOs();
-  for (Int ent_dim = 0; ent_dim <= mesh->dim(); ++ent_dim) {
+  for (Int ent_dim = 0; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     auto keys2prods = LOs();
     auto prod_verts2verts = LOs();
     auto keys2doms = Adj();
@@ -204,6 +204,7 @@ static bool coarsen_ents(Mesh* mesh, AdaptOpts const& opts, Int ent_dim,
 }
 
 bool coarsen_by_size(Mesh* mesh, AdaptOpts const& opts) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_TIME_FUNCTION;
   auto comm = mesh->comm();
   auto lengths = mesh->ask_lengths();
@@ -216,6 +217,7 @@ bool coarsen_by_size(Mesh* mesh, AdaptOpts const& opts) {
 }
 
 bool coarsen_slivers(Mesh* mesh, AdaptOpts const& opts) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_TIME_FUNCTION;
 
 
@@ -227,7 +229,7 @@ bool coarsen_slivers(Mesh* mesh, AdaptOpts const& opts) {
       mark_sliver_layers(mesh, opts.min_quality_desired, opts.nsliver_layers);
   OMEGA_H_CHECK(get_max(comm, elems_are_cands) == 1);
   auto ret = coarsen_ents(
-      mesh, opts, mesh->dim(), elems_are_cands, ALLOWED, IMPROVE_LOCALLY);
+      mesh, opts, mesh->topo_dim(), elems_are_cands, ALLOWED, IMPROVE_LOCALLY);
   return ret;
 }
 

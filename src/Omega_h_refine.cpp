@@ -32,10 +32,10 @@ static bool refine_ghosted(Mesh* mesh, AdaptOpts const& opts) {
       get_rep2md_order_adapt(mesh, EDGE, VERT, edges_are_keys));
   auto keys2edges = collect_marked(edges_are_keys);
   Graph edges2elems;
-  if (mesh->dim() == 1)
+  if (mesh->topo_dim() == 1)
     edges2elems = identity_graph(mesh->nedges());
   else
-    edges2elems = mesh->ask_up(EDGE, mesh->dim());
+    edges2elems = mesh->ask_up(EDGE, mesh->topo_dim());
   set_owners_by_indset(mesh, EDGE, keys2edges, edges2elems);
   return true;
 }
@@ -53,7 +53,7 @@ static void refine_element_based(Mesh* mesh, AdaptOpts const& opts) {
   auto keys2midverts = LOs();
   auto old_verts2new_verts = LOs();
   auto old_lows2new_lows = LOs();
-  for (Int ent_dim = 0; ent_dim <= mesh->dim(); ++ent_dim) {
+  for (Int ent_dim = 0; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     auto keys2prods = LOs();
     auto prod_verts2verts = LOs();
     if (ent_dim == VERT) {
@@ -83,6 +83,7 @@ static void refine_element_based(Mesh* mesh, AdaptOpts const& opts) {
 }
 
 static bool refine(Mesh* mesh, AdaptOpts const& opts) {
+  require_same_tdim_sdim(*mesh);
 
   mesh->set_parting(OMEGA_H_GHOSTED);
   if (!refine_ghosted(mesh, opts)) return false;
@@ -92,6 +93,7 @@ static bool refine(Mesh* mesh, AdaptOpts const& opts) {
 }
 
 bool refine_by_size(Mesh* mesh, AdaptOpts const& opts) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_TIME_FUNCTION;
   auto comm = mesh->comm();
   auto lengths = mesh->ask_lengths();

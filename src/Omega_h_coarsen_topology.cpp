@@ -13,6 +13,7 @@
 namespace Omega_h {
 
 LOs get_verts_onto(Mesh* mesh, LOs rails2edges, Read<I8> rail_col_dirs) {
+  require_same_tdim_sdim(*mesh);
   auto nkeys = rails2edges.size();
   auto ev2v = mesh->ask_verts_of(EDGE);
   auto keys2verts_onto_w = Write<LO>(nkeys, -1);
@@ -27,6 +28,7 @@ LOs get_verts_onto(Mesh* mesh, LOs rails2edges, Read<I8> rail_col_dirs) {
 
 void mark_dead_ents(Mesh* mesh, LOs rails2edges, Read<I8> rail_col_dirs,
     Int cell_dim, Write<I8>& dead_cells, Write<I8>& dead_sides) {
+  require_same_tdim_sdim(*mesh);
   auto e2c = mesh->ask_up(EDGE, cell_dim);
   auto e2ec = e2c.a2ab;
   auto ec2c = e2c.ab2b;
@@ -56,11 +58,12 @@ void mark_dead_ents(Mesh* mesh, LOs rails2edges, Read<I8> rail_col_dirs,
 
 HostFew<Read<I8>, 4> mark_dead_ents(
     Mesh* mesh, LOs rails2edges, Read<I8> rail_col_dirs) {
+  require_same_tdim_sdim(*mesh);
   HostFew<Write<I8>, 4> writes;
   writes[EDGE] = deep_copy(mark_image(rails2edges, mesh->nedges()));
-  for (Int dim = Int(EDGE) + 1; dim <= mesh->dim(); ++dim)
+  for (Int dim = Int(EDGE) + 1; dim <= mesh->topo_dim(); ++dim)
     writes[dim] = Write<I8>(mesh->nents(dim), 0);
-  for (Int dim = mesh->dim(); dim > EDGE; --dim)
+  for (Int dim = mesh->topo_dim(); dim > EDGE; --dim)
     mark_dead_ents(
         mesh, rails2edges, rail_col_dirs, dim, writes[dim], writes[dim - 1]);
   HostFew<Read<I8>, 4> reads;
@@ -70,6 +73,7 @@ HostFew<Read<I8>, 4> mark_dead_ents(
 
 Adj find_coarsen_domains(
     Mesh* mesh, LOs keys2verts, Int ent_dim, Read<I8> ents_are_dead) {
+  require_same_tdim_sdim(*mesh);
   auto nkeys = keys2verts.size();
   auto v2e = mesh->ask_up(VERT, ent_dim);
   auto k2e = unmap_adjacency(keys2verts, v2e);
@@ -89,6 +93,7 @@ Adj find_coarsen_domains(
 
 LOs coarsen_topology(Mesh* mesh, LOs keys2verts_onto, Int dom_dim,
     Adj keys2doms, LOs old_verts2new_verts) {
+  require_same_tdim_sdim(*mesh);
   auto nccv = simplex_degree(dom_dim, VERT);
   auto cv2v = mesh->ask_verts_of(dom_dim);
   auto k2kc = keys2doms.a2ab;

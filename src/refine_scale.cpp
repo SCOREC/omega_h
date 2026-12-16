@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
         mesh.balance();
       }
       Omega_h::AdaptOpts opts(&mesh);
-      auto nelems = mesh.nglobal_ents(mesh.dim());
+      auto nelems = mesh.nglobal_ents(mesh.topo_dim());
       if (world_rank == 0)
         std::cout << "mesh has " << nelems << " total elements\n";
       auto const desired_group_nelems = desired_nelems_per_rank * group_size;
@@ -62,14 +62,14 @@ int main(int argc, char** argv) {
       mesh.add_rcField<Omega_h::Real> (0, "field", 1, Omega_h::Reals(vals_v));
       mesh.add_rcField<Omega_h::Real> (1, "field", 1, Omega_h::Reals(vals_e));
 
-      if( mesh.dim() >= 2 ) {
+      if( mesh.topo_dim() >= 2 ) {
         auto face_rc_ids = (mesh.ask_revClass(2)).ab2b;
         auto nbface = face_rc_ids.size();
         Omega_h::Write<Omega_h::Real> vals_f (nbface, 100);
         mesh.add_rcField<Omega_h::Real> (2, "field", 1, Omega_h::Reals(vals_f));
       }
 
-      if( mesh.dim() == 3 ) {
+      if( mesh.topo_dim() == 3 ) {
         auto reg_rc_ids = (mesh.ask_revClass(3)).ab2b;
         auto nbreg = reg_rc_ids.size();
         Omega_h::Write<Omega_h::Real> vals_r (nbreg, 100);
@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
                 << "mesh had no metric, adding implied and adapting to it\n";
           Omega_h::add_implied_metric_tag(&mesh);
           Omega_h::adapt(&mesh, opts);
-          nelems = mesh.nglobal_ents(mesh.dim());
+          nelems = mesh.nglobal_ents(mesh.topo_dim());
           if (world_rank == 0)
             std::cout << "mesh now has " << nelems << " total elements\n";
         }
@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
         mesh.add_tag(0, "metric", metric_ncomps, metrics);
         if (world_rank == 0) std::cout << "adapting to scaled metric\n";
         Omega_h::adapt(&mesh, opts);
-        nelems = mesh.nglobal_ents(mesh.dim());
+        nelems = mesh.nglobal_ents(mesh.topo_dim());
         if (world_rank == 0)
           std::cout << "mesh now has " << nelems << " total elements\n";
       }

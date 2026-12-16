@@ -32,7 +32,7 @@ void TransferOpts::validate(Mesh* mesh) const {
   for (auto& pair : type_map) {
     auto& name = pair.first;
     bool tag_exists = false;
-    for (Int d = 0; d <= mesh->dim(); ++d) {
+    for (Int d = 0; d <= mesh->topo_dim(); ++d) {
       if (mesh->has_tag(d, name)) tag_exists = true;
       // all tags are supposed to be in mesh format here
       OMEGA_H_CHECK(mesh->get_rc_tags(d).size() == 0);
@@ -46,8 +46,8 @@ void TransferOpts::validate(Mesh* mesh) const {
       OMEGA_H_CHECK(velocity_momentum_map.count(velocity_name));
       OMEGA_H_CHECK(velocity_density_map.count(velocity_name));
       auto density_name = velocity_density_map.find(velocity_name)->second;
-      OMEGA_H_CHECK(mesh->has_tag(mesh->dim(), density_name));
-      auto density = mesh->get_tagbase(mesh->dim(), density_name);
+      OMEGA_H_CHECK(mesh->has_tag(mesh->topo_dim(), density_name));
+      auto density = mesh->get_tagbase(mesh->topo_dim(), density_name);
       OMEGA_H_CHECK(density->type() == OMEGA_H_REAL);
       OMEGA_H_CHECK(density->ncomps() == 1);
     }
@@ -98,14 +98,15 @@ static Reals get_fixable_qualities(Mesh* mesh, AdaptOpts const&) {
 }
 
 Real min_fixable_quality(Mesh* mesh, AdaptOpts const& opts) {
+  require_same_tdim_sdim(*mesh);
   return get_min(mesh->comm(), get_fixable_qualities(mesh, opts));
 }
 
-AdaptOpts::AdaptOpts(Mesh* mesh) : AdaptOpts(mesh->dim()) {}
+AdaptOpts::AdaptOpts(Mesh* mesh) : AdaptOpts(mesh->topo_dim()) {}
 
 static void adapt_summary(Mesh* mesh, AdaptOpts const& opts,
     MinMax<Real> qualstats, MinMax<Real> lenstats) {
-  print_goal_stats(mesh, "quality", mesh->dim(),
+  print_goal_stats(mesh, "quality", mesh->topo_dim(),
       get_fixable_qualities(mesh, opts),
       {opts.min_quality_allowed, opts.min_quality_desired}, qualstats);
   print_goal_stats(mesh, "length", EDGE, mesh->ask_lengths(),
@@ -113,6 +114,7 @@ static void adapt_summary(Mesh* mesh, AdaptOpts const& opts,
 }
 
 bool print_adapt_status(Mesh* mesh, AdaptOpts const& opts) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_TIME_FUNCTION;
   auto qualstats = get_minmax(mesh->comm(), get_fixable_qualities(mesh, opts));
   auto lenstats = get_minmax(mesh->comm(), mesh->ask_lengths());
@@ -125,15 +127,16 @@ bool print_adapt_status(Mesh* mesh, AdaptOpts const& opts) {
 }
 
 void print_adapt_histograms(Mesh* mesh, AdaptOpts const& opts) {
-  auto qh = get_histogram(mesh, mesh->dim(), opts.nquality_histogram_bins, 0.0,
+  require_same_tdim_sdim(*mesh);
+  auto qh = get_histogram(mesh, mesh->topo_dim(), opts.nquality_histogram_bins, 0.0,
       1.0, mesh->ask_qualities());
   auto lh = get_histogram(mesh, EDGE, opts.nlength_histogram_bins,
       opts.length_histogram_min, opts.length_histogram_max,
       mesh->ask_lengths());
   auto owned_qualities =
-      mesh->owned_array(mesh->dim(), mesh->ask_qualities(), 1);
+      mesh->owned_array(mesh->topo_dim(), mesh->ask_qualities(), 1);
   auto qual_sum = get_sum(mesh->comm(), owned_qualities);
-  auto global_nelems = mesh->nglobal_ents(mesh->dim());
+  auto global_nelems = mesh->nglobal_ents(mesh->topo_dim());
   auto avg_qual = qual_sum / global_nelems;
   if (can_print(mesh)) {
     print_histogram(qh, "quality");
@@ -287,6 +290,7 @@ static void post_adapt(
 }
 
 bool adapt(Mesh* mesh, AdaptOpts const& opts) {
+  require_same_tdim_sdim(*mesh);
   ScopedTimer adapt_timer("adapt");
   OMEGA_H_CHECK(mesh->family() == OMEGA_H_SIMPLEX);
   auto t0 = now();

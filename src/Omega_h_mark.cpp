@@ -10,8 +10,8 @@
 namespace Omega_h {
 
 Read<I8> mark_exposed_sides(Mesh* mesh) {
-  auto ns = mesh->nents(mesh->dim() - 1);
-  auto s2sc = mesh->ask_up(mesh->dim() - 1, mesh->dim()).a2ab;
+  auto ns = mesh->nents(mesh->topo_dim() - 1);
+  auto s2sc = mesh->ask_up(mesh->topo_dim() - 1, mesh->topo_dim()).a2ab;
   Write<I8> exposed(ns);
   auto f = OMEGA_H_LAMBDA(LO s) { exposed[s] = ((s2sc[s + 1] - s2sc[s]) < 2); };
   parallel_for(ns, f, "mark_exposed_sides");
@@ -161,7 +161,7 @@ static std::vector<LO> get_dim_class_ids(
 Read<I8> mark_class_closures(
     Mesh* mesh, Int ent_dim, std::vector<ClassPair> const& class_pairs) {
   auto marks = Read<I8>(mesh->nents(ent_dim), I8(0));
-  for (Int class_dim = ent_dim; class_dim <= mesh->dim(); ++class_dim) {
+  for (Int class_dim = ent_dim; class_dim <= mesh->topo_dim(); ++class_dim) {
     auto dim_class_ids = get_dim_class_ids(class_dim, class_pairs);
     if (dim_class_ids.empty()) continue;
     auto class_dim_marks =
@@ -173,7 +173,7 @@ Read<I8> mark_class_closures(
 
 Read<I8> mark_class_closures(Mesh* mesh,
     std::vector<ClassPair> const& class_pairs, Graph nodes2ents[4]) {
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   OMEGA_H_CHECK(nodes2ents[dim].a2ab.exists());
   auto nnodes = nodes2ents[dim].a2ab.size() - 1;
   auto marks = Read<I8>(nnodes, I8(0));
@@ -192,7 +192,7 @@ Read<I8> mark_dual_layers(Mesh* mesh, Read<I8> marks, Int nlayers) {
   auto dual = mesh->ask_dual();
   for (Int i = 0; i < nlayers; ++i) {
     marks = graph_reduce(dual, marks, 1, OMEGA_H_MAX);
-    marks = mesh->sync_array(mesh->dim(), marks, 1);
+    marks = mesh->sync_array(mesh->topo_dim(), marks, 1);
   }
   return marks;
 }

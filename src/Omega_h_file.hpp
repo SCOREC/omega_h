@@ -171,7 +171,7 @@ void read_nodal_fields(int exodus_file, Mesh* mesh, int time_step,
  *
  * Identical to exodus::read_nodal_fields() except that element variables
  * (`EX_ELEM_BLOCK`) are read and stored as tags on the element dimension
- * (`mesh->dim()`) rather than on vertices.
+ * (`mesh->topo_dim()`) rather than on vertices.
  */
 void read_element_fields(int exodus_file, Mesh* mesh, int time_step,
     std::string const& prefix = "", std::string const& postfix = "",
@@ -338,7 +338,7 @@ I32 read_version(filesystem::path const& path, CommPtr comm);
 void read_in_comm(
     filesystem::path const& path, CommPtr comm, Mesh* mesh, I32 version);
 
-constexpr I32 latest_version = 11;
+constexpr I32 latest_version = 12;
 
 template <typename T>
 void swap_bytes(T&);

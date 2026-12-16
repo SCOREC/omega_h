@@ -10,7 +10,7 @@
 namespace Omega_h {
 
 void classify_sides_by_exposure(Mesh* mesh, Read<I8> side_is_exposed) {
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   auto ns = mesh->nents(dim - 1);
   Write<I8> class_dim(ns);
   auto f = OMEGA_H_LAMBDA(LO s) {
@@ -22,7 +22,7 @@ void classify_sides_by_exposure(Mesh* mesh, Read<I8> side_is_exposed) {
 
 void classify_hinges_by_sharpness(
     Mesh* mesh, Read<I8> hinge_is_exposed, Read<I8> hinge_is_sharp) {
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   auto nh = mesh->nents(dim - 2);
   Write<I8> class_dim(nh);
   auto f = OMEGA_H_LAMBDA(LO h) {
@@ -34,14 +34,15 @@ void classify_hinges_by_sharpness(
 }
 
 void classify_elements(Mesh* mesh) {
-  mesh->add_tag<I8>(mesh->dim(), "class_dim", 1,
+  mesh->add_tag<I8>(mesh->topo_dim(), "class_dim", 1,
 
-      Read<I8>(mesh->nelems(), static_cast<I8>(mesh->dim())));
+      Read<I8>(mesh->nelems(), static_cast<I8>(mesh->topo_dim())));
 }
 
 void classify_by_angles(Mesh* mesh, Real sharp_angle) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_CHECK(mesh->family() == OMEGA_H_SIMPLEX);
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   classify_elements(mesh);
   auto side_is_exposed = mark_exposed_sides(mesh);
   classify_sides_by_exposure(mesh, side_is_exposed);
@@ -68,14 +69,14 @@ void classify_by_angles(Mesh* mesh, Real sharp_angle) {
 }
 
 static bool has_any_ids(Mesh* mesh) {
-  for (Int dim = 0; dim <= mesh->dim(); ++dim) {
+  for (Int dim = 0; dim <= mesh->topo_dim(); ++dim) {
     if (mesh->has_tag(dim, "class_id")) return true;
   }
   return false;
 }
 
 static void remove_all_ids(Mesh* mesh) {
-  for (Int dim = 0; dim <= mesh->dim(); ++dim) {
+  for (Int dim = 0; dim <= mesh->topo_dim(); ++dim) {
     mesh->remove_tag(dim, "class_id");
   }
 }
@@ -148,13 +149,13 @@ void project_classification(Mesh* mesh, Int ent_dim, bool relaxed) {
 
 void finalize_classification(Mesh* mesh) {
   bool had_ids = has_any_ids(mesh);
-  for (Int ent_dim = mesh->dim(); ent_dim >= VERT; --ent_dim) {
+  for (Int ent_dim = mesh->topo_dim(); ent_dim >= VERT; --ent_dim) {
     OMEGA_H_CHECK(mesh->owners_have_all_upward(ent_dim));
     auto class_dim_w = copy_and_remove_or_default<I8>(
-        mesh, ent_dim, "class_dim", I8(mesh->dim()));
+        mesh, ent_dim, "class_dim", I8(mesh->topo_dim()));
     auto class_id_w =
         copy_and_remove_or_default<ClassId>(mesh, ent_dim, "class_id", -1);
-    if (ent_dim < mesh->dim()) {
+    if (ent_dim < mesh->topo_dim()) {
       project_classification(mesh, ent_dim, class_dim_w, class_id_w);
     }
     auto class_dim = mesh->sync_array(ent_dim, read(class_dim_w), 1);
@@ -168,7 +169,7 @@ void finalize_classification(Mesh* mesh) {
 void classify_equal_order(
     Mesh* mesh, Int ent_dim, LOs eqv2v, Read<ClassId> eq_class_ids) {
   LOs eq2e;
-  if (ent_dim == mesh->dim()) {
+  if (ent_dim == mesh->topo_dim()) {
     /* assuming elements were constructed in the same order ! */
     eq2e = LOs(mesh->nelems(), 0, 1);
   } else if (ent_dim == VERT) {
@@ -184,7 +185,7 @@ void classify_equal_order(
   auto neq = eqv2v.size() / (ent_dim + 1);
   auto eq_class_dim = Read<I8>(neq, I8(ent_dim));
   auto class_dim =
-      map_onto(eq_class_dim, eq2e, mesh->nents(ent_dim), I8(mesh->dim()), 1);
+      map_onto(eq_class_dim, eq2e, mesh->nents(ent_dim), I8(mesh->topo_dim()), 1);
   auto class_id = map_onto(eq_class_ids, eq2e, mesh->nents(ent_dim), -1, 1);
   mesh->add_tag<I8>(ent_dim, "class_dim", 1, class_dim);
   mesh->add_tag<ClassId>(ent_dim, "class_id", 1, class_id);

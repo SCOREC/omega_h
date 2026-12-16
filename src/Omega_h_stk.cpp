@@ -51,8 +51,12 @@ static std::vector<stk::mesh::Entity> get_sorted_elem_nodes(const stk::mesh::Bul
   std::set<stk::mesh::Entity, stk::mesh::EntityLess> nodes(less);
   for (auto && elem : stk_elems)
   {
+    auto topology = stk_mesh.bucket(elem).topology();
+    if (topology.dimension() != static_cast<unsigned>(dim) ||
+        topology.is_shell() || int(stk_mesh.num_nodes(elem)) != nodes_per_elem)
+      Omega_h_fail("stk::read_from_stk: expected a full-dimensional linear simplex, got %s in %dD\n",
+          topology.name().c_str(), dim);
     const stk::mesh::Entity * elem_nodes = stk_mesh.begin_nodes(elem);
-    OMEGA_H_CHECK((int)stk_mesh.num_nodes(elem) == nodes_per_elem);
     for (int i=0; i<nodes_per_elem; ++i)
     {
       nodes.insert(elem_nodes[i]);

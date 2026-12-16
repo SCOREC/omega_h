@@ -34,7 +34,7 @@ void compute_ill_metric_dim(
   mesh->add_tag(VERT, "metric", ncomps, metrics);
   std::cout << "computing qualities\n";
   mesh->ask_qualities();
-  auto prelim_quals = mesh->get_array<Real>(mesh->dim(), "quality");
+  auto prelim_quals = mesh->get_array<Real>(mesh->topo_dim(), "quality");
   auto min_qual = opts.min_quality_allowed;
   std::cout << "removing low-quality contributions\n";
   auto elem_metrics_w = deep_copy(elem_metrics);
@@ -69,11 +69,11 @@ void compute_ill_metric_dim(
 
 static void compute_ill_metric(
     Mesh* mesh, AdaptOpts const& opts, Omega_h_Isotropy isotropy) {
-  if (mesh->dim() == 3)
+  if (mesh->topo_dim() == 3)
     compute_ill_metric_dim<3>(mesh, opts, isotropy);
-  else if (mesh->dim() == 2)
+  else if (mesh->topo_dim() == 2)
     compute_ill_metric_dim<2>(mesh, opts, isotropy);
-  else if (mesh->dim() == 1)
+  else if (mesh->topo_dim() == 1)
     compute_ill_metric_dim<1>(mesh, opts, isotropy);
   else
     OMEGA_H_NORETURN();
@@ -90,6 +90,7 @@ static void compute_typical_metric(Mesh* mesh, Omega_h_Isotropy isotropy) {
 
 void fix_for_given_metric(
     Mesh* mesh, AdaptOpts const& adapt_opts, bool verbose) {
+  require_same_tdim_sdim(*mesh);
   if (verbose) std::cout << "computing minimum quality\n";
   auto minqual = mesh->min_quality();
   auto maxlen = mesh->max_length();
@@ -120,6 +121,7 @@ void fix_for_given_metric(
 
 void fix(Mesh* mesh, AdaptOpts const& adapt_opts, Omega_h_Isotropy isotropy,
     bool verbose) {
+  require_same_tdim_sdim(*mesh);
   verbose = verbose && can_print(mesh);
   if (verbose) std::cout << "Computing bad-mesh \"implied\" metric\n";
   compute_ill_metric(mesh, adapt_opts, isotropy);
@@ -135,6 +137,7 @@ void fix(Mesh* mesh, AdaptOpts const& adapt_opts, Omega_h_Isotropy isotropy,
 
 void grade_fix_adapt(
     Mesh* mesh, AdaptOpts const& opts, Reals target_metric, bool verbose) {
+  require_same_tdim_sdim(*mesh);
   verbose = verbose && can_print(mesh);
   auto metric_dim = get_metrics_dim(mesh->nverts(), target_metric);
   if (verbose) std::cout << "Limiting target metric gradation...\n";

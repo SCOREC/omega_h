@@ -24,7 +24,7 @@ void add_ents2verts(
   Remotes owners;
   if (comm->size() > 1) {
     if (mesh->could_be_shared(ent_dim)) {
-      if (ent_dim == mesh->dim()) {
+      if (ent_dim == mesh->topo_dim()) {
         owners = owners_from_globals(comm, elem_globals, Read<I32>());
       } else {
         resolve_derived_copies(
@@ -45,7 +45,7 @@ void add_ents2verts(
   }
   if (comm->size() > 1) {
     mesh->set_owners(ent_dim, owners);
-    if (ent_dim == mesh->dim() && elem_globals.exists()) {
+    if (ent_dim == mesh->topo_dim() && elem_globals.exists()) {
       mesh->add_tag(ent_dim, "global", 1, elem_globals);
     } else {
       mesh->add_tag(ent_dim, "global", 1, globals_from_owners(mesh, ent_dim));
@@ -68,25 +68,35 @@ void build_verts_from_globals(Mesh* mesh, GOs vert_globals) {
 
 void build_ents_from_elems2verts(
     Mesh* mesh, LOs ev2v, GOs vert_globals, GOs elem_globals) {
+  build_ents_from_elems2verts(mesh, ev2v, vert_globals, elem_globals, true);
+}
+
+void build_ents_from_elems2verts(
+    Mesh* mesh, LOs ev2v, GOs vert_globals, GOs elem_globals, bool reorder) {
   auto comm = mesh->comm();
-  auto elem_dim = mesh->dim();
+  auto elem_dim = mesh->topo_dim();
   for (Int mdim = 1; mdim < elem_dim; ++mdim) {
     auto mv2v = find_unique(ev2v, mesh->family(), elem_dim, mdim);
     add_ents2verts(mesh, mdim, mv2v, vert_globals, elem_globals);
   }
   add_ents2verts(mesh, elem_dim, ev2v, vert_globals, elem_globals);
-  if (!comm->reduce_and(is_sorted(vert_globals))) {
+  if (reorder && !comm->reduce_and(is_sorted(vert_globals))) {
     reorder_by_globals(mesh);
   }
 }
 
-void build_from_elems2verts(Mesh* mesh, CommPtr comm, Omega_h_Family family,
-    Int edim, LOs ev2v, Read<GO> vert_globals) {
+static void build_mesh_vertices(Mesh* mesh, CommPtr comm, Omega_h_Family family,
+    Int topo_dim, Int space_dim, GOs vert_globals) {
   mesh->set_comm(comm);
   mesh->set_parting(OMEGA_H_ELEM_BASED);
   mesh->set_family(family);
-  mesh->set_dim(edim);
+  mesh->set_dim(topo_dim, space_dim);
   build_verts_from_globals(mesh, vert_globals);
+}
+
+void build_from_elems2verts(Mesh* mesh, CommPtr comm, Omega_h_Family family,
+    Int edim, LOs ev2v, Read<GO> vert_globals) {
+  build_mesh_vertices(mesh, comm, family, edim, edim, vert_globals);
   build_ents_from_elems2verts(mesh, ev2v, vert_globals);
 }
 
@@ -102,6 +112,35 @@ void build_from_elems_and_coords(
   auto nverts = coords.size() / edim;
   build_from_elems2verts(mesh, family, edim, ev2v, nverts);
   mesh->add_coords(coords);
+}
+
+static void check_embedded_dimensions(Int topo_dim, Int space_dim) {
+  if (topo_dim < 1 || space_dim <= topo_dim || space_dim > 3)
+    Omega_h_fail("Embedded meshes require 1 <= topological dimension (%d) < spatial dimension (%d) <= 3\n",
+        topo_dim, space_dim);
+}
+
+void build_embedded_from_elems_and_coords(Mesh* mesh, Omega_h_Family family,
+    Int topo_dim, Int space_dim, LOs ev2v, Reals coords) {
+  check_embedded_dimensions(topo_dim, space_dim);
+  auto vert_globals = GOs(coords.size() / space_dim, 0, 1);
+  build_embedded_from_elems_and_coords(mesh, mesh->library()->self(), family,
+      topo_dim, space_dim, ev2v, vert_globals, coords);
+}
+
+void build_embedded_from_elems_and_coords(Mesh* mesh, CommPtr comm,
+    Omega_h_Family family, Int topo_dim, Int space_dim, LOs ev2v,
+    GOs vert_globals, Reals coords) {
+  check_embedded_dimensions(topo_dim, space_dim);
+  auto coords_match = coords.size() % space_dim == 0 &&
+      coords.size() / space_dim == vert_globals.size();
+  if (!comm->reduce_and(coords_match))
+    Omega_h_fail("Embedded mesh coordinate count must match the number of vertices and spatial dimension (%d)\n",
+        space_dim);
+  build_mesh_vertices(mesh, comm, family, topo_dim, space_dim, vert_globals);
+  // Attach coordinates before entity construction can reorder vertices by global ID.
+  mesh->add_coords(coords);
+  build_ents_from_elems2verts(mesh, ev2v, vert_globals);
 }
 
 void build_box_internal(Mesh* mesh, Omega_h_Family family, Real x, Real y,
@@ -141,7 +180,7 @@ Mesh build_box(CommPtr comm, Omega_h_Family family, Real x, Real y, Real z,
     build_box_internal(&mesh, family, x, y, z, nx, ny, nz, symmetric);
     reorder_by_hilbert(&mesh);
     classify_box(&mesh, x, y, z, nx, ny, nz);
-    mesh.class_sets = get_box_class_sets(mesh.dim());
+    mesh.class_sets = get_box_class_sets(mesh.topo_dim());
   }
   mesh.set_comm(comm);
   mesh.balance();

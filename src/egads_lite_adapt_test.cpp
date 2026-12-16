@@ -27,7 +27,7 @@ void checkCudaError(int line) {
 
 void hackClassification(Omega_h::Mesh* mesh) {
   fprintf(stderr, "hacking classification\n");
-  OMEGA_H_CHECK(mesh->dim() == 3);
+  OMEGA_H_CHECK(mesh->topo_dim() == 3);
   auto vtx_class_dims = mesh->get_array<Omega_h::I8>(Omega_h::VERT, "class_dim");
   auto vtx_class_ids_r = mesh->get_array<Omega_h::ClassId>(Omega_h::VERT, "class_id");
   auto vtx_class_ids_w = Omega_h::deep_copy(vtx_class_ids_r, "vtxClassIds_w");
@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
     Omega_h::egads_lite_reclassify(&mesh, eg);
     opts.egads_model = eg;
     hackClassification(&mesh); //there are problems...
-    Omega_h::vtk::write_parallel("postHack", &mesh, mesh.dim());
+    Omega_h::vtk::write_parallel("postHack", &mesh, mesh.topo_dim());
   }
 #endif
   fprintf(stderr, "numverts %d\n", mesh.nents(0));

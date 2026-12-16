@@ -1253,7 +1253,7 @@ Omega_h_Comparison light_compare_meshes(Mesh& a, Mesh& b) {
     }
     return OMEGA_H_DIFF;
   }
-  if (a.dim() != b.dim()) {
+  if (a.topo_dim() != b.topo_dim()) {
     if (should_print) {
       std::clog << "mesh dimensions differ\n";
     }
@@ -1261,7 +1261,7 @@ Omega_h_Comparison light_compare_meshes(Mesh& a, Mesh& b) {
   }
 
   Omega_h_Comparison result = OMEGA_H_SAME;
-  for (Int dim = 0; dim <= a.dim(); ++dim) {
+  for (Int dim = 0; dim <= a.topo_dim(); ++dim) {
     {
       const auto anents = a.nglobal_ents(dim);
       const auto bnents = b.nglobal_ents(dim);
@@ -1293,9 +1293,9 @@ Omega_h_Comparison light_compare_meshes(Mesh& a, Mesh& b) {
   const auto lo_measures_a = measure_elements_real(&a);
   const auto lo_measures_b = measure_elements_real(&b);
   const auto go_measure_a =
-      get_sum(a.comm(), a.owned_array(a.dim(), lo_measures_a, 1));
+      get_sum(a.comm(), a.owned_array(a.topo_dim(), lo_measures_a, 1));
   const auto go_measure_b =
-      get_sum(b.comm(), b.owned_array(b.dim(), lo_measures_b, 1));
+      get_sum(b.comm(), b.owned_array(b.topo_dim(), lo_measures_b, 1));
   if (std::abs(go_measure_a / go_measure_b - 1) > 1e-6) {
     if (should_print) {
       std::clog << "total measures of mesh differ (" << go_measure_a
@@ -1309,7 +1309,7 @@ Omega_h_Comparison light_compare_meshes(Mesh& a, Mesh& b) {
 static void check_entities_global_ordering(Mesh& mesh) {
 #if defined(OMEGA_H_USE_MPI)
   // ensure global ids of all entities are in [0 ... N[
-  for (int dim = 0; dim < mesh.dim(); ++dim) {
+  for (int dim = 0; dim < mesh.topo_dim(); ++dim) {
     /// global id of entities owned by this rank
     std::vector<Omega_h::GO> local_globals;
     {
@@ -1399,7 +1399,7 @@ static void test_gmsh(Library* lib) {
     for (const auto& msh : meshes) {
       std::istringstream iss(msh);
       const auto& mesh = Omega_h::gmsh::read(iss, lib->world());
-      OMEGA_H_CHECK(mesh.dim() == 2);
+      OMEGA_H_CHECK(mesh.topo_dim() == 2);
       OMEGA_H_CHECK(mesh.nelems() == 40 / nranks);
       if (nranks == 1) {
         OMEGA_H_CHECK(mesh.nedges() == 68);
@@ -1414,7 +1414,7 @@ static void test_gmsh(Library* lib) {
     for (const auto& msh : meshes) {
       std::istringstream iss(msh);
       const auto& mesh = Omega_h::gmsh::read(iss, lib->world());
-      OMEGA_H_CHECK(mesh.dim() == 2);
+      OMEGA_H_CHECK(mesh.topo_dim() == 2);
       if (nranks == 1) {
         OMEGA_H_CHECK(mesh.nedges() == 102);
         OMEGA_H_CHECK(mesh.nverts() == 43);
@@ -1435,7 +1435,7 @@ static void test_gmsh(Library* lib) {
         OMEGA_H_CHECK(classes != mesh.class_sets.end());
         OMEGA_H_CHECK(classes->second.size() == 1);
         const auto clazz = classes->second.front();
-        OMEGA_H_CHECK(clazz.dim == mesh.dim());
+        OMEGA_H_CHECK(clazz.dim == mesh.topo_dim());
         OMEGA_H_CHECK(clazz.id == left);
       }
       {
@@ -1443,7 +1443,7 @@ static void test_gmsh(Library* lib) {
         OMEGA_H_CHECK(classes != mesh.class_sets.end());
         OMEGA_H_CHECK(classes->second.size() == 1);
         const auto clazz = classes->second.front();
-        OMEGA_H_CHECK(clazz.dim == mesh.dim());
+        OMEGA_H_CHECK(clazz.dim == mesh.topo_dim());
         OMEGA_H_CHECK(clazz.id == right);
       }
     }
@@ -1473,7 +1473,7 @@ static void test_xml() {
 static void test_read_vtu(Mesh* mesh0) {
   std::stringstream stream;
   vtk::write_vtu(
-      stream, mesh0, mesh0->dim(), vtk::get_all_vtk_tags(mesh0, mesh0->dim()));
+      stream, mesh0, mesh0->topo_dim(), vtk::get_all_vtk_tags(mesh0, mesh0->topo_dim()));
   Mesh mesh1(mesh0->library());
   vtk::read_vtu(stream, mesh0->comm(), &mesh1);
   auto opts = MeshCompareOpts::init(mesh0, VarCompareOpts::zero_tolerance());

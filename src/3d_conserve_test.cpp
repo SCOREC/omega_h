@@ -17,10 +17,10 @@ constexpr Int nobjs = 2;
 constexpr Int obj_ids[nobjs] = {34, 72};
 
 static void check_total_mass(Mesh* mesh) {
-  auto densities = mesh->get_array<Real>(mesh->dim(), "density");
+  auto densities = mesh->get_array<Real>(mesh->topo_dim(), "density");
   auto sizes = mesh->ask_sizes();
   Reals masses = multiply_each(densities, sizes);
-  auto owned_masses = mesh->owned_array(mesh->dim(), masses, 1);
+  auto owned_masses = mesh->owned_array(mesh->topo_dim(), masses, 1);
   auto total_mass = get_sum(mesh->comm(), owned_masses);
   if (mesh->comm()->rank() == 0) {
     std::cerr << "total mass " << total_mass << '\n';
@@ -29,10 +29,10 @@ static void check_total_mass(Mesh* mesh) {
 }
 
 static Real get_object_size(Mesh* mesh, Int obj) {
-  auto densities = mesh->get_array<Real>(mesh->dim(), "density");
+  auto densities = mesh->get_array<Real>(mesh->topo_dim(), "density");
   auto sizes = mesh->ask_sizes();
   auto masses = multiply_each(densities, sizes);
-  auto class_ids = mesh->get_array<ClassId>(mesh->dim(), "class_id");
+  auto class_ids = mesh->get_array<ClassId>(mesh->topo_dim(), "class_id");
   auto elem_in_obj = each_eq_to(class_ids, obj_ids[obj]);
   auto obj_elems = collect_marked(elem_in_obj);
   auto obj_sizes = unmap(obj_elems, sizes, 1);
@@ -40,10 +40,10 @@ static Real get_object_size(Mesh* mesh, Int obj) {
 }
 
 static Real get_object_mass(Mesh* mesh, Int obj) {
-  auto densities = mesh->get_array<Real>(mesh->dim(), "density");
+  auto densities = mesh->get_array<Real>(mesh->topo_dim(), "density");
   auto sizes = mesh->ask_sizes();
   Reals masses = multiply_each(densities, sizes);
-  auto class_ids = mesh->get_array<ClassId>(mesh->dim(), "class_id");
+  auto class_ids = mesh->get_array<ClassId>(mesh->topo_dim(), "class_id");
   auto elem_in_obj = each_eq_to(class_ids, obj_ids[obj]);
   auto obj_elems = collect_marked(elem_in_obj);
   auto obj_masses = unmap(obj_elems, masses, 1);
@@ -53,8 +53,8 @@ static Real get_object_mass(Mesh* mesh, Int obj) {
 static Vector<3> get_total_momentum(Mesh* mesh) {
   auto vert_velocities = mesh->get_array<Real>(VERT, "velocity");
   auto elem_velocities =
-      average_field(mesh, mesh->dim(), mesh->dim(), vert_velocities);
-  auto densities = mesh->get_array<Real>(mesh->dim(), "density");
+      average_field(mesh, mesh->topo_dim(), mesh->dim(), vert_velocities);
+  auto densities = mesh->get_array<Real>(mesh->topo_dim(), "density");
   auto sizes = mesh->ask_sizes();
   Reals masses = multiply_each(densities, sizes);
   Reals momenta = multiply_each(elem_velocities, masses);
@@ -76,9 +76,9 @@ int main(int argc, char** argv) {
     mesh.add_tag(VERT, "metric", 1, metrics);
   }
   mesh.set_parting(OMEGA_H_ELEM_BASED);
-  mesh.add_tag(mesh.dim(), "density", 1, Reals(mesh.nelems(), 1.0));
+  mesh.add_tag(mesh.topo_dim(), "density", 1, Reals(mesh.nelems(), 1.0));
   auto velocity = Write<Real>(mesh.nverts() * mesh.dim());
-  auto coords = mesh.coords();
+  auto coords = mesh.coords_view<3>();
   auto f = OMEGA_H_LAMBDA(LO vert) {
     auto x = get_vector<3>(coords, vert);
     set_vector(velocity, vert, vector_3(0, 0, 1) * std::sqrt(std::abs(x[2])));

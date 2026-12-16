@@ -15,7 +15,7 @@ namespace Omega_h {
 template <Int mesh_dim, Int metric_dim>
 Reals coarsen_qualities_tmpl(
     Mesh* mesh, LOs cands2edges, Read<I8> cand_codes) {
-  OMEGA_H_CHECK(mesh->dim() == mesh_dim);
+  OMEGA_H_CHECK(mesh->topo_dim() == mesh_dim);
   MetricElementQualities<mesh_dim, metric_dim> measure(mesh);
   auto ev2v = mesh->ask_verts_of(EDGE);
   auto cv2v = mesh->ask_elem_verts();
@@ -25,7 +25,6 @@ Reals coarsen_qualities_tmpl(
   auto vc_codes = v2c.codes;
   auto ncands = cands2edges.size();
   auto qualities = Write<Real>(ncands * 2, -1.0);
-  auto coords = mesh->coords();
   auto is_bad_w = Write<Byte>(mesh->nelems(), Byte(0));
   auto f = OMEGA_H_LAMBDA(LO cand) {
     auto e = cands2edges[cand];
@@ -63,23 +62,24 @@ Reals coarsen_qualities_tmpl(
 }
 
 Reals coarsen_qualities(Mesh* mesh, LOs cands2edges, Read<I8> cand_codes) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_CHECK(mesh->parting() == OMEGA_H_GHOSTED);
   auto metrics = mesh->get_array<Real>(VERT, "metric");
   auto metric_dim = get_metrics_dim(mesh->nverts(), metrics);
   auto cand_quals = Reals();
-  if (mesh->dim() == 3 && metric_dim == 3) {
+  if (mesh->topo_dim() == 3 && metric_dim == 3) {
     return coarsen_qualities_tmpl<3, 3>(mesh, cands2edges, cand_codes);
   }
-  if (mesh->dim() == 2 && metric_dim == 2) {
+  if (mesh->topo_dim() == 2 && metric_dim == 2) {
     return coarsen_qualities_tmpl<2, 2>(mesh, cands2edges, cand_codes);
   }
-  if (mesh->dim() == 3 && metric_dim == 1) {
+  if (mesh->topo_dim() == 3 && metric_dim == 1) {
     return coarsen_qualities_tmpl<3, 1>(mesh, cands2edges, cand_codes);
   }
-  if (mesh->dim() == 2 && metric_dim == 1) {
+  if (mesh->topo_dim() == 2 && metric_dim == 1) {
     return coarsen_qualities_tmpl<2, 1>(mesh, cands2edges, cand_codes);
   }
-  if (mesh->dim() == 1) {
+  if (mesh->topo_dim() == 1) {
     auto edges2verts = mesh->ask_verts_of(EDGE);
     auto cands2verts = unmap(cands2edges, edges2verts, 2);
     return get_1d_cavity_qualities(mesh, VERT, cands2verts);
@@ -110,8 +110,9 @@ Read<I8> filter_coarsen_min_qual(
 
 Read<I8> filter_coarsen_improve(
     Mesh* mesh, LOs cands2edges, Read<I8> cand_codes, Reals cand_quals) {
+  require_same_tdim_sdim(*mesh);
   auto elem_quals = mesh->ask_qualities();
-  auto verts2elems = mesh->ask_up(VERT, mesh->dim());
+  auto verts2elems = mesh->ask_up(VERT, mesh->topo_dim());
   auto vert_old_quals = graph_reduce(verts2elems, elem_quals, 1, OMEGA_H_MIN);
   vert_old_quals = mesh->sync_array(VERT, vert_old_quals, 1);
   auto edge_verts2verts = mesh->ask_verts_of(EDGE);

@@ -11,17 +11,17 @@
 
 using namespace Omega_h;
 
-Reals logistic_function(Reals x, Real x0, Real L, Real k) {
-  Write<Real> out(x.size());
+Reals logistic_function(CoordsView<1> x, Real x0, Real L, Real k) {
+  Write<Real> out(x.extent(0));
   auto f = OMEGA_H_LAMBDA(LO i) {
-    out[i] = L / (1 + std::exp(-k * (x[i] - x0)));
+    out[i] = L / (1 + std::exp(-k * (x(i, 0) - x0)));
   };
-  parallel_for(x.size(), f);
+  parallel_for(x.extent(0), f);
   return out;
 }
 
 static void add_solution(Mesh* mesh) {
-  auto coords = mesh->coords();
+  auto coords = mesh->coords_view<1>();
   auto sol = logistic_function(coords, 0.5, 1.0, 20.0);
   mesh->add_tag(VERT, "solution", 1, sol);
 }
@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
   auto nx = 10;
   auto mesh = build_box(world, OMEGA_H_SIMPLEX, 1., 0., 0., nx, 0, 0);
   mesh.set_parting(OMEGA_H_GHOSTED);
-  mesh.add_tag(mesh.dim(), "density", 1, Reals(mesh.nelems(), 1.0));
+  mesh.add_tag(mesh.topo_dim(), "density", 1, Reals(mesh.nelems(), 1.0));
   auto opts = AdaptOpts(&mesh);
   opts.xfer_opts.type_map["density"] = OMEGA_H_CONSERVE;
   opts.xfer_opts.integral_map["density"] = "mass";

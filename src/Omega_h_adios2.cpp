@@ -177,11 +177,13 @@ static void read_down(adios2::IO &io, adios2::Engine &reader, Mesh* mesh, int d,
 static void write_meta(adios2::IO &io, adios2::Engine &writer, Mesh* mesh, std::string pref)
 {
   std::string name=pref+"mesh_version";
-  int writer_version = 2;  // update this version with every major release.
+  int32_t writer_version = 3;
   write_value(io, writer, mesh->comm(), (int32_t)writer_version, name);
   name=pref+"family";
   write_value(io, writer, mesh->comm(), (int32_t)mesh->family(), name);
-  name=pref+"dim"; write_value(io, writer, mesh->comm(), (int32_t)mesh->dim(), name);
+  name=pref+"dim"; write_value(io, writer, mesh->comm(), (int32_t)mesh->topo_dim(), name);
+  name=pref+"space_dim";
+  write_value(io, writer, mesh->comm(), int32_t(mesh->dim()), name);
   name=pref+"comm_size";  write_value(io, writer, mesh->comm(), mesh->comm()->size(), name);
   name=pref+"rank"; write_value(io, writer, mesh->comm(), mesh->comm()->rank(), name);
   name=pref+"parting"; write_value(io, writer, mesh->comm(), (int32_t)mesh->parting(), name);
@@ -202,24 +204,27 @@ static void write_meta(adios2::IO &io, adios2::Engine &writer, Mesh* mesh, std::
 // assumption: version>=7
 static void read_meta(adios2::IO &io, adios2::Engine &reader, Mesh* mesh, std::string pref)
 {
-  int32_t writer_version, family, dim, commsize, commrank, parting, nghost_layers, have_hints, naxes;
+  int32_t writer_version = 0;
+  int32_t family, commsize, commrank, parting, nghost_layers, have_hints, naxes;
   std::string name=pref+"mesh_version";
-  int reader_version = 2;  // update this version with every major release.
   read_value(io, reader, mesh->comm(), &writer_version, name);
-  if (writer_version < reader_version)
-  {
-    Omega_h_fail("Mesh was written with Omegah to adios2 writer version %d.\n"
-             "Latest adios2 to Omegah reader version is %d. This may cause unwanted\n"
-             "behavior including setting ArrayTypes to VectorND. Make sure\n"
-             "to update meshes in adios2 with latest writer version %d.\n",
-             writer_version, reader_version, reader_version);
-  }
+  if (!mesh->comm()->reduce_and(writer_version == 2 || writer_version == 3))
+    Omega_h_fail("adios::read: expected mesh format version 2 or 3 on every rank\n");
   name=pref+"family";
   read_value(io, reader, mesh->comm(), &family, name);
   mesh->set_family(Omega_h_Family(family));
 
+  int32_t dim = -1;
   name=pref+"dim"; read_value(io, reader, mesh->comm(), &dim, name);
-  mesh->set_dim(Int(dim));
+  int32_t space_dim = dim;
+  if (writer_version >= 3) {
+    space_dim = -1;
+    name=pref+"space_dim";
+    read_value(io, reader, mesh->comm(), &space_dim, name);
+  }
+  if (!mesh->comm()->reduce_and(dim >= 1 && space_dim >= dim && space_dim <= 3))
+    Omega_h_fail("adios::read: invalid or missing mesh dimensions\n");
+  mesh->set_dim(Int(dim), Int(space_dim));
 
   name=pref+"comm_size"; read_value(io, reader, mesh->comm(), &commsize, name);
   OMEGA_H_CHECK(mesh->comm()->size() == commsize);
@@ -472,7 +477,7 @@ static void write_parents(adios2::IO &io, adios2::Engine &writer, Mesh* mesh, st
   std::string name = "";
   if (has_parents) 
   {
-    for (int32_t d = 0; d <= mesh->dim(); ++d) 
+    for (int32_t d = 0; d <= mesh->topo_dim(); ++d)
     {
       auto parents = mesh->ask_parents(d);
       name = pref+"parent/"+to_string(d)+"/idx";
@@ -494,7 +499,7 @@ static void read_parents(adios2::IO &io, adios2::Engine &reader, Mesh* mesh, std
   if (has_parents) 
   {
     std::string name = "";
-    for (int32_t d = 0; d <= mesh->dim(); ++d) 
+    for (int32_t d = 0; d <= mesh->topo_dim(); ++d)
     {
       Parents parents;
       name = pref+"parent/"+to_string(d)+"/idx";
@@ -514,10 +519,10 @@ void write_mesh(adios2::IO &io, adios2::Engine & writer,
   std::string name=pref+"nverts";
   write_value(io, writer, mesh->comm(), nverts, name);
 
-  for (int32_t d = 1; d <= mesh->dim(); ++d)
+  for (int32_t d = 1; d <= mesh->topo_dim(); ++d)
     write_down(io, writer, mesh, d, pref);
 
-  for (Int d = 0; d <= mesh->dim(); ++d)
+  for (Int d = 0; d <= mesh->topo_dim(); ++d)
   {
     write_tags(io, writer, mesh, d, pref);
     write_part_boundary(io, writer, mesh, d, pref);
@@ -583,14 +588,18 @@ Mesh read(filesystem::path const& path, Library* lib, std::string pref)
   read_value(io, reader, lib->world(), &nverts, name);
   mesh.set_verts(nverts);
 
-  for (Int d = 1; d <= mesh.dim(); ++d)
+  for (Int d = 1; d <= mesh.topo_dim(); ++d)
     read_down(io, reader, &mesh, d, pref);
 
-  for (Int d = 0; d <= mesh.dim(); ++d)
+  for (Int d = 0; d <= mesh.topo_dim(); ++d)
   {
     read_tags(io, reader, &mesh, d, pref);
     read_part_boundary(io, reader, &mesh, d, pref);
   }
+  auto const coordinates_match = !mesh.has_tag(VERT, "coordinates") ||
+      mesh.get_tagbase(VERT, "coordinates")->ncomps() == mesh.dim();
+  if (!mesh.comm()->reduce_and(coordinates_match))
+    Omega_h_fail("adios::read: coordinate width differs from the stored spatial dimension\n");
 
   read_sets(io, reader, &mesh, pref);
   read_parents(io, reader, &mesh, pref);

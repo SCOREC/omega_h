@@ -28,6 +28,7 @@ Int get_metrics_dim(LO nmetrics, Reals metrics) {
 }
 
 Int get_metric_dim(Mesh* mesh) {
+  require_same_tdim_sdim(*mesh);
   auto ncomps = mesh->get_tagbase(VERT, "metric")->ncomps();
   return get_metric_dim(ncomps);
 }
@@ -72,6 +73,7 @@ template <Int mdim, Int edim>
 
 Reals get_mident_metrics(
     Mesh* mesh, Int ent_dim, LOs entities, Reals v2m, bool has_degen) {
+  require_same_tdim_sdim(*mesh);
   if (entities.size() == 0) return Reals({});
   auto metrics_dim = get_metrics_dim(mesh->nverts(), v2m);
   if (metrics_dim == 3 && ent_dim == 3) {
@@ -99,6 +101,7 @@ Reals get_mident_metrics(
 }
 
 Reals get_mident_metrics(Mesh* mesh, Int ent_dim, Reals v2m, bool has_degen) {
+  require_same_tdim_sdim(*mesh);
   LOs e2e(mesh->nents(ent_dim), 0, 1);
   return get_mident_metrics(mesh, ent_dim, e2e, v2m, has_degen);
 }
@@ -156,7 +159,7 @@ template <Int mesh_dim, Int metric_dim>
 Reals limit_gradation_once_tmpl(
     Mesh* mesh, Reals values, Real max_rate) {
   auto v2v = mesh->ask_star(VERT);
-  auto coords = mesh->coords();
+  auto coords = mesh->coords_view<mesh_dim>();
   auto out = Write<Real>(mesh->nverts() * symm_ncomps(metric_dim));
   auto f = OMEGA_H_LAMBDA(LO v) {
     auto m = get_symm<metric_dim>(values, v);
@@ -198,6 +201,7 @@ static Reals limit_gradation_once(Mesh* mesh, Reals values, Real max_rate) {
 
 Reals limit_metric_gradation(
     Mesh* mesh, Reals values, Real max_rate, Real tol, bool verbose) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_TIME_FUNCTION;
   OMEGA_H_CHECK(mesh->owners_have_all_upward(VERT));
   OMEGA_H_CHECK(max_rate > 0.0);
@@ -221,7 +225,7 @@ Reals limit_metric_gradation(
 template <Int metric_dim>
 Reals project_metrics_dim(Mesh* mesh, Reals e2m) {
   auto e_linear = linearize_metrics(mesh->nelems(), e2m);
-  auto v2e = mesh->ask_up(VERT, mesh->dim());
+  auto v2e = mesh->ask_up(VERT, mesh->topo_dim());
   auto v_metrics_w = Write<Real>(mesh->nverts() * symm_ncomps(metric_dim));
   auto f = OMEGA_H_LAMBDA(LO v) {
     auto vm = zero_matrix<metric_dim, metric_dim>();
@@ -240,6 +244,7 @@ Reals project_metrics_dim(Mesh* mesh, Reals e2m) {
 }
 
 Reals project_metrics(Mesh* mesh, Reals e2m) {
+  require_same_tdim_sdim(*mesh);
   auto metric_dim = get_metrics_dim(mesh->nelems(), e2m);
   if (metric_dim == 3)
     return project_metrics_dim<3>(mesh, e2m);
@@ -252,14 +257,15 @@ Reals project_metrics(Mesh* mesh, Reals e2m) {
 }
 
 Reals smooth_metric_once(Mesh* mesh, Reals v2m, bool has_degen) {
+  require_same_tdim_sdim(*mesh);
   return project_metrics(
-      mesh, get_mident_metrics(mesh, mesh->dim(), v2m, has_degen));
+      mesh, get_mident_metrics(mesh, mesh->topo_dim(), v2m, has_degen));
 }
 
 template <Int dim>
 Reals element_implied_length_metrics_dim(Mesh* mesh) {
   auto ev2v = mesh->ask_elem_verts();
-  auto coords = mesh->coords();
+  auto coords = mesh->coords_view<dim>();
   auto sizes = mesh->ask_sizes();
   auto out = Write<Real>(mesh->nelems() * symm_ncomps(dim));
   auto f = OMEGA_H_LAMBDA(LO e) {
@@ -273,13 +279,15 @@ Reals element_implied_length_metrics_dim(Mesh* mesh) {
 }
 
 Reals get_element_implied_length_metrics(Mesh* mesh) {
-  if (mesh->dim() == 3) return element_implied_length_metrics_dim<3>(mesh);
-  if (mesh->dim() == 2) return element_implied_length_metrics_dim<2>(mesh);
-  if (mesh->dim() == 1) return element_implied_length_metrics_dim<1>(mesh);
+  require_same_tdim_sdim(*mesh);
+  if (mesh->topo_dim() == 3) return element_implied_length_metrics_dim<3>(mesh);
+  if (mesh->topo_dim() == 2) return element_implied_length_metrics_dim<2>(mesh);
+  if (mesh->topo_dim() == 1) return element_implied_length_metrics_dim<1>(mesh);
   OMEGA_H_NORETURN(Reals());
 }
 
 Reals get_pure_implied_metrics(Mesh* mesh) {
+  require_same_tdim_sdim(*mesh);
   return project_metrics(mesh, get_element_implied_length_metrics(mesh));
 }
 
@@ -295,13 +303,14 @@ static constexpr Real get_typical_over_perfect_size(Int dim) {
 
 static Reals get_element_implied_size_metrics(Mesh* mesh) {
   auto length_metrics = get_element_implied_length_metrics(mesh);
-  auto typical_over_perfect = get_typical_over_perfect_size(mesh->dim());
+  auto typical_over_perfect = get_typical_over_perfect_size(mesh->topo_dim());
   auto size_scalar = typical_over_perfect;
-  auto metric_scalar = power(size_scalar, 2, mesh->dim());
+  auto metric_scalar = power(size_scalar, 2, mesh->topo_dim());
   return multiply_each_by(length_metrics, metric_scalar);
 }
 
 Reals get_implied_metrics(Mesh* mesh) {
+  require_same_tdim_sdim(*mesh);
   begin_code("get_implied_metrics");
   auto out = project_metrics(mesh, get_element_implied_size_metrics(mesh));
   end_code();
@@ -309,11 +318,13 @@ Reals get_implied_metrics(Mesh* mesh) {
 }
 
 Reals get_pure_implied_isos(Mesh* mesh) {
+  require_same_tdim_sdim(*mesh);
   auto metrics = get_pure_implied_metrics(mesh);
   return apply_isotropy(mesh->nverts(), metrics, OMEGA_H_ISO_SIZE);
 }
 
 Reals get_implied_isos(Mesh* mesh) {
+  require_same_tdim_sdim(*mesh);
   OMEGA_H_TIME_FUNCTION;
   auto metrics = get_implied_metrics(mesh);
   metrics = apply_isotropy(mesh->nverts(), metrics, OMEGA_H_ISO_SIZE);
@@ -417,9 +428,10 @@ void get_curve_curvature_metrics(
 }
 
 Reals get_curvature_metrics(Mesh* mesh, Real segment_angle) {
+  require_same_tdim_sdim(*mesh);
   auto surface_info = get_surface_info(mesh);
   auto out = Write<Real>(mesh->nverts() * symm_ncomps(mesh->dim()), 0.0);
-  if (mesh->dim() == 3) {
+  if (mesh->topo_dim() == 3) {
     /* this algorithm creates degenerate metrics that only specify size in
        the two tangential directions to mesh surfaces */
     auto f = OMEGA_H_LAMBDA(LO const surf_vert) {
@@ -443,7 +455,7 @@ Reals get_curvature_metrics(Mesh* mesh, Real segment_angle) {
     };
     parallel_for(surface_info.surf_vert2vert.size(), std::move(f));
     get_curve_curvature_metrics<3>(surface_info, segment_angle, out);
-  } else if (mesh->dim() == 2) {
+  } else if (mesh->topo_dim() == 2) {
     get_curve_curvature_metrics<2>(surface_info, segment_angle, out);
   }
   return out;
@@ -464,9 +476,9 @@ Reals get_curvature_metrics(Mesh* mesh, Real segment_angle) {
 template <Int mesh_dim, Int metric_dim>
 Reals get_complexity_per_elem_tmpl(Mesh* mesh, Reals v2m) {
   auto const elems2verts = mesh->ask_elem_verts();
-  auto const coords = mesh->coords();
+  auto const coords = mesh->coords_view<mesh_dim>();
   auto const out_w = Write<Real>(mesh->nelems());
-  auto const elem_metrics = get_mident_metrics(mesh, mesh->dim(), v2m);
+  auto const elem_metrics = get_mident_metrics(mesh, mesh->topo_dim(), v2m);
   auto f = OMEGA_H_LAMBDA(LO const e) {
     auto const v = gather_verts<mesh_dim + 1>(elems2verts, e);
     auto const p = gather_vectors<mesh_dim + 1, mesh_dim>(coords, v);
@@ -482,31 +494,34 @@ Reals get_complexity_per_elem_tmpl(Mesh* mesh, Reals v2m) {
 }
 
 Reals get_complexity_per_elem(Mesh* mesh, Reals v2m) {
+  require_same_tdim_sdim(*mesh);
   if (v2m.size() == 0) return Reals({});
   auto metric_dim = get_metrics_dim(mesh->nverts(), v2m);
-  if (mesh->dim() == 3 && metric_dim == 3) {
+  if (mesh->topo_dim() == 3 && metric_dim == 3) {
     return get_complexity_per_elem_tmpl<3, 3>(mesh, v2m);
-  } else if (mesh->dim() == 2 && metric_dim == 2) {
+  } else if (mesh->topo_dim() == 2 && metric_dim == 2) {
     return get_complexity_per_elem_tmpl<2, 2>(mesh, v2m);
-  } else if (mesh->dim() == 3 && metric_dim == 1) {
+  } else if (mesh->topo_dim() == 3 && metric_dim == 1) {
     return get_complexity_per_elem_tmpl<3, 1>(mesh, v2m);
-  } else if (mesh->dim() == 2 && metric_dim == 1) {
+  } else if (mesh->topo_dim() == 2 && metric_dim == 1) {
     return get_complexity_per_elem_tmpl<2, 1>(mesh, v2m);
-  } else if (mesh->dim() == 1) {
+  } else if (mesh->topo_dim() == 1) {
     return get_complexity_per_elem_tmpl<1, 1>(mesh, v2m);
   }
   OMEGA_H_NORETURN(Reals());
 }
 
 Reals get_nelems_per_elem(Mesh* mesh, Reals v2m) {
+  require_same_tdim_sdim(*mesh);
   auto complexity = get_complexity_per_elem(mesh, v2m);
   return multiply_each_by(
-      complexity, 1.0 / typical_unit_simplex_size(mesh->dim()));
+      complexity, 1.0 / typical_unit_simplex_size(mesh->topo_dim()));
 }
 
 Real get_complexity(Mesh* mesh, Reals v2m) {
+  require_same_tdim_sdim(*mesh);
   auto complexity_per_elem = get_complexity_per_elem(mesh, v2m);
-  return repro_sum_owned(mesh, mesh->dim(), complexity_per_elem);
+  return repro_sum_owned(mesh, mesh->topo_dim(), complexity_per_elem);
 }
 
 Real get_expected_nelems_from_complexity(Real complexity, Int dim) {
@@ -514,8 +529,9 @@ Real get_expected_nelems_from_complexity(Real complexity, Int dim) {
 }
 
 Real get_expected_nelems(Mesh* mesh, Reals v2m) {
+  require_same_tdim_sdim(*mesh);
   auto complexity = get_complexity(mesh, v2m);
-  return get_expected_nelems_from_complexity(complexity, mesh->dim());
+  return get_expected_nelems_from_complexity(complexity, mesh->topo_dim());
 }
 
 Real get_metric_scalar_for_nelems(
@@ -526,9 +542,10 @@ Real get_metric_scalar_for_nelems(
 }
 
 Real get_metric_scalar_for_nelems(Mesh* mesh, Reals v2m, Real target_nelems) {
+  require_same_tdim_sdim(*mesh);
   auto nelems = get_expected_nelems(mesh, v2m);
   auto metric_scal =
-      get_metric_scalar_for_nelems(mesh->dim(), nelems, target_nelems);
+      get_metric_scalar_for_nelems(mesh->topo_dim(), nelems, target_nelems);
   return metric_scal;
 }
 

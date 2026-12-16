@@ -39,7 +39,7 @@ Reals refine_qualities_tmpl(Mesh* mesh, LOs candidates) {
   auto e2ec = e2c.a2ab;
   auto ec2c = e2c.ab2b;
   auto ec_codes = e2c.codes;
-  auto coords = mesh->coords();
+  auto coords = mesh->coords_view<mesh_dim>();
   auto ncands = candidates.size();
   auto measure = MetricRefineQualities<mesh_dim, metric_dim>(mesh, candidates);
   Write<Real> quals_w(ncands);
@@ -86,7 +86,7 @@ Reals refine_qualities_tmpl(Mesh* mesh, LOs candidates) {
 }
 
 Reals refine_qualities(Mesh* mesh, LOs candidates) {
-  auto mesh_dim = mesh->dim();
+  auto mesh_dim = mesh->topo_dim();
   auto metric_dim = get_metric_dim(mesh);
   if (mesh_dim == 3 && metric_dim == 3) {
     return refine_qualities_tmpl<3, 3>(mesh, candidates);

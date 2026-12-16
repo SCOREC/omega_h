@@ -28,7 +28,7 @@ static bool swap3d_ghosted(Mesh* mesh, AdaptOpts const& opts) {
   auto edge_quals = map_onto(cand_quals, cands2edges, mesh->nedges(), -1.0, 1);
   auto edges_are_keys = find_indset(mesh, EDGE, edge_quals, edges_are_cands);
   Graph edges2cav_elems;
-  edges2cav_elems = mesh->ask_up(EDGE, mesh->dim());
+  edges2cav_elems = mesh->ask_up(EDGE, mesh->topo_dim());
   mesh->add_tag(EDGE, "key", 1, edges_are_keys);
   mesh->add_tag(EDGE, "config", 1, edge_configs);
   auto keys2edges = collect_marked(edges_are_keys);
@@ -58,7 +58,7 @@ static void swap3d_element_based(Mesh* mesh, AdaptOpts const& opts) {
   auto prod_verts2verts =
       swap3d_topology(mesh, keys2edges, edges_configs, keys2prods);
   auto old_lows2new_lows = LOs(mesh->nverts(), 0, 1);
-  for (Int ent_dim = EDGE; ent_dim <= mesh->dim(); ++ent_dim) {
+  for (Int ent_dim = EDGE; ent_dim <= mesh->topo_dim(); ++ent_dim) {
     auto prods2new_ents = LOs();
     auto same_ents2old_ents = LOs();
     auto same_ents2new_ents = LOs();

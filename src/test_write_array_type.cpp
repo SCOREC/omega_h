@@ -26,7 +26,7 @@ void check_tag(const Tag<Real>* tag, int flag) {
 
 void test_vtk(Mesh* mesh, CommPtr world, const std::string& tag_name, int flag) {
   printf("Testing VTK\n");
-  Omega_h::vtk::write_vtu("fields.vtu", mesh, mesh->dim());
+  Omega_h::vtk::write_vtu("fields.vtu", mesh, mesh->topo_dim());
   std::ifstream file("fields.vtu");
   auto mesh_vtk = Omega_h::Mesh();
   if (file.is_open()) {
@@ -79,7 +79,7 @@ void test_meshb(
 #endif
 
 void test_vtk_parallel(Mesh* mesh, CommPtr world, Library* lib, const std::string& tag_name, int flag){
-  Omega_h::vtk::write_parallel("fields_parallel", mesh, mesh->dim());
+  Omega_h::vtk::write_parallel("fields_parallel", mesh, mesh->topo_dim());
     auto mesh_vtk_parallel = Omega_h::Mesh(lib);
     Omega_h::vtk::read_parallel("fields_parallel/pieces.pvtu", world, &mesh_vtk_parallel);
     auto tag = mesh_vtk_parallel.get_tag<Omega_h::Real>(0, tag_name);

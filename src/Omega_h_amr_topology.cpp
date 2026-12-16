@@ -10,14 +10,14 @@ namespace Omega_h {
 namespace amr {
 
 static Bytes mark_leaf_down(Mesh* mesh, Int mod_dim, Bytes elems_are_marked) {
-  auto elem_dim = mesh->dim();
+  auto elem_dim = mesh->topo_dim();
   auto is_mod_dim_leaf = mesh->ask_leaves(mod_dim);
   auto dim_mark = mark_down(mesh, elem_dim, mod_dim, elems_are_marked);
   return land_each(is_mod_dim_leaf, dim_mark);
 }
 
 void mark_refined(Mesh* mesh, Bytes elems_are_marked) {
-  auto elem_dim = mesh->dim();
+  auto elem_dim = mesh->topo_dim();
   for (Int mod_dim = 0; mod_dim <= elem_dim; ++mod_dim) {
     auto mark = mark_leaf_down(mesh, mod_dim, elems_are_marked);
     mesh->add_tag<Omega_h::Byte>(mod_dim, "refine", 1, mark);
@@ -25,7 +25,7 @@ void mark_refined(Mesh* mesh, Bytes elems_are_marked) {
 }
 
 Bytes mark_persisting_elems(Mesh* mesh, Bytes elems_are_marked) {
-  auto elem_dim = mesh->dim();
+  auto elem_dim = mesh->topo_dim();
   auto is_elem_leaf = mesh->ask_leaves(elem_dim);
   auto children = mesh->ask_children(elem_dim, elem_dim);
   Write<Byte> mark(mesh->nelems(), 1);
@@ -45,7 +45,7 @@ Bytes mark_persisting_elems(Mesh* mesh, Bytes elems_are_marked) {
 }
 
 Bytes mark_persisting_ents(Mesh* mesh, Int ent_dim) {
-  auto elem_dim = mesh->dim();
+  auto elem_dim = mesh->topo_dim();
   auto elem_persists = mesh->get_array<Byte>(elem_dim, "persists");
   auto adj_elems = mesh->ask_up(ent_dim, elem_dim);
   auto is_ent_leaf = mesh->ask_leaves(ent_dim);
@@ -66,7 +66,7 @@ Bytes mark_persisting_ents(Mesh* mesh, Int ent_dim) {
 }
 
 void tag_derefined(Mesh* mesh, Bytes elems_are_marked) {
-  auto elem_dim = mesh->dim();
+  auto elem_dim = mesh->topo_dim();
   auto elem_mark = mark_persisting_elems(mesh, elems_are_marked);
   mesh->add_tag<Byte>(elem_dim, "persists", 1, elem_mark);
   for (Int ent_dim = 0; ent_dim < elem_dim; ++ent_dim) {
@@ -76,7 +76,7 @@ void tag_derefined(Mesh* mesh, Bytes elems_are_marked) {
 }
 
 Few<LO, 4> count_refined(Mesh* mesh) {
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   Few<LO, 4> num_ents({0, 0, 0, 0});
   for (Int i = 1; i <= dim; ++i) {
     auto dim_mark = mesh->get_array<Byte>(i, "refine");
@@ -92,15 +92,15 @@ Few<LO, 4> count_refined(Mesh* mesh) {
 LOs get_refined_topology(Mesh* mesh, Int child_dim, LO num_children,
     Few<LOs, 4> mods2mds, Few<LOs, 4> mds2mods, Few<LOs, 4> mods2midverts,
     LOs old_verts2new_verts) {
-  Int spatial_dim = mesh->dim();
+  Int elem_dim = mesh->topo_dim();
   Int num_verts_per_child = hypercube_degree(child_dim, 0);
   Write<LO> child_verts(num_children * num_verts_per_child);
   LO offset = 0;
   Few<Children, 4> old_parents2child_verts;
-  for (Int lowd = 1; lowd <= spatial_dim; ++lowd) {
+  for (Int lowd = 1; lowd <= elem_dim; ++lowd) {
     old_parents2child_verts[lowd] = mesh->ask_children(lowd, 0);
   }
-  for (Int d = child_dim; d <= spatial_dim; ++d) {
+  for (Int d = child_dim; d <= elem_dim; ++d) {
     Few<LOs, 4> mds2lows;
     for (Int lowd = 0; lowd <= d; ++lowd) {
       mds2lows[lowd] = mesh->ask_graph(d, lowd).ab2b;

@@ -17,6 +17,7 @@
 #include "Omega_h_array_ops.hpp" // each_eq_to
 #include "Omega_h_element.hpp" // topological_singular_name
 #include "Omega_h_mixedMesh.hpp" // family
+#include "embedded_fixture_test.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <iomanip>
@@ -52,6 +53,7 @@ int main(int argc, char *argv[])
   Omega_h::binary::read(inpath1, world, &mesh1);
   Omega_h::Mesh mesh2(&lib);
   Omega_h::binary::read(inpath2, world, &mesh2);
+  auto embedded = embedded_test::plane(lib);
 
   Omega_h::binary::write("omegah1.osh", &mesh1);
   Omega_h::binary::write("omegah2.osh", &mesh2);
@@ -61,9 +63,14 @@ int main(int argc, char *argv[])
     std::map<Omega_h::Mesh*, std::string> mmap;
     mmap[&mesh1]="m1";
     mmap[&mesh2]="m2";
+    mmap[&embedded]="embedded";
     Omega_h::adios::write(outpath, mmap);
     Omega_h::Mesh mesh3 = Omega_h::adios::read(outpath, &lib, std::string("m1"));
     Omega_h::Mesh mesh4 = Omega_h::adios::read(outpath, &lib, std::string("m2"));
+    auto embedded_read = Omega_h::adios::read(outpath, &lib, "embedded");
+    if (compare_meshes(&embedded, &embedded_read, Omega_h::MeshCompareOpts(),
+            true) != OMEGA_H_SAME)
+      return 2;
 
     double tol = 1e-6, floor = 0.0;
     bool allow_superset = false;

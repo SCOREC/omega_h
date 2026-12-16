@@ -220,7 +220,7 @@ LOs get_rep_counts(Mesh* mesh, Int ent_dim, Few<LOs, 4> mods2mds,
     if (count_non_owned || ents_are_owned[ent]) rep_counts[ent] = 1;
   };
   parallel_for(nsame_ents, mark_same, "get_rep_counts(same)");
-  for (Int mod_dim = 0; mod_dim <= mesh->dim(); ++mod_dim) {
+  for (Int mod_dim = 0; mod_dim <= mesh->topo_dim(); ++mod_dim) {
     if (!mods2reps[mod_dim].exists()) continue;
     auto mods2reps_dim = mods2reps[mod_dim];
     auto mods2nprods_dim = mods2nprods[mod_dim];
@@ -283,7 +283,7 @@ LOs get_rep2md_order_adapt(
 Few<LOs, 4> get_rep2md_order(Mesh* mesh, Int rep_dim, Few<LOs, 4> mods2mds,
     Few<LOs, 4> mods2nprods, Few<bool, 4> mods_have_prods) {
   auto nreps = mesh->nents(rep_dim);
-  auto elem_dim = mesh->dim();
+  auto elem_dim = mesh->topo_dim();
   Few<Write<LO>, 4> rep2md_order_w;
   Few<Adj, 4> reps2mds;
   Few<LOs, 4> mds2mods;
@@ -423,7 +423,7 @@ static void modify_globals(Mesh* old_mesh, Mesh* new_mesh, Int ent_dim,
   auto const old_ents2new_globals =
       lins2old_ents.exch(Read<GO>(lin_globals), 1);
   Few<LOs, 4> global_rep2md_order;
-  for (Int mod_dim = 0; mod_dim <= old_mesh->dim(); ++mod_dim) {
+  for (Int mod_dim = 0; mod_dim <= old_mesh->topo_dim(); ++mod_dim) {
     if ((mod_dim > ent_dim) && mods2prods[mod_dim].exists()) {
       auto const name =
           std::string("rep_") + hypercube_singular_name(ent_dim) + "2md_order";
@@ -453,7 +453,7 @@ void modify_ents_adapt(Mesh* old_mesh, Mesh* new_mesh, Int ent_dim, Int key_dim,
   Few<LOs, 4> mods2prods;
   mods2mds[key_dim] = keys2kds;
   mds_are_mods[key_dim] = mark_image(keys2kds, old_mesh->nents(key_dim));
-  for (Int mod_dim = key_dim + 1; mod_dim <= old_mesh->dim(); ++mod_dim) {
+  for (Int mod_dim = key_dim + 1; mod_dim <= old_mesh->topo_dim(); ++mod_dim) {
     mds_are_mods[mod_dim] =
         mark_up(old_mesh, key_dim, mod_dim, mds_are_mods[key_dim]);
     mods2mds[mod_dim] = collect_marked(mds_are_mods[mod_dim]);
@@ -475,7 +475,7 @@ void modify_ents(Mesh* old_mesh, Mesh* new_mesh, Int ent_dim,
       collect_same(old_mesh, ent_dim, mds_are_mods, keep_mods);
   Few<LOs, 4> mods2nprods;
   Few<LOs, 4> mods2reps;
-  for (Int mod_dim = 0; mod_dim <= old_mesh->dim(); ++mod_dim) {
+  for (Int mod_dim = 0; mod_dim <= old_mesh->topo_dim(); ++mod_dim) {
     if (!mods2prods[mod_dim].exists()) continue;
     OMEGA_H_CHECK(mods2prods[mod_dim].size() == mods2mds[mod_dim].size() + 1);
     mods2reps[mod_dim] =
@@ -521,7 +521,7 @@ void set_owners_by_indset(
   if (mesh->comm()->size() == 1) return;
   auto kd_owners = mesh->ask_owners(key_dim);
   auto nkeys = keys2kds.size();
-  auto elem_dim = mesh->dim();
+  auto elem_dim = mesh->topo_dim();
   auto kds2kd_elems = kds2elems.a2ab;
   auto kd_elems2elems = kds2elems.ab2b;
   auto elem_owners = mesh->ask_owners(elem_dim);

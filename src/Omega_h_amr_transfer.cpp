@@ -19,7 +19,7 @@ void transfer_linear_interp(Mesh* old_mesh, Mesh* new_mesh,
     auto ncomps = tagbase->ncomps();
     auto old_data = old_mesh->get_array<Real>(VERT, tagbase->name());
     auto new_data = Write<Real>(new_mesh->nverts() * ncomps);
-    for (Int mod_dim = 1; mod_dim <= old_mesh->dim(); ++mod_dim) {
+    for (Int mod_dim = 1; mod_dim <= old_mesh->topo_dim(); ++mod_dim) {
       auto prod_data =
           average_field(old_mesh, mod_dim, mods2mds[mod_dim], ncomps, old_data);
       map_into(prod_data, mods2midverts[mod_dim], new_data, ncomps);
@@ -33,7 +33,7 @@ void transfer_levels(Mesh* old_mesh, Mesh* new_mesh, Int prod_dim,
     Few<LOs, 4> mods2mds, LOs prods2new_ents, LOs same_ents2old_ents,
     LOs same_ents2new_ents) {
   old_mesh->ask_levels(prod_dim);
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   auto new_data = Write<Byte>(new_mesh->nents(prod_dim), -1);
   Int offset = 0;
   for (Int mod_dim = max2(Int(EDGE), prod_dim); mod_dim <= dim; ++mod_dim) {
@@ -60,7 +60,7 @@ void transfer_leaves(Mesh* old_mesh, Mesh* new_mesh, Int prod_dim,
     Few<LOs, 4> mods2mds, LOs prods2new_ents, LOs same_ents2old_ents,
     LOs same_ents2new_ents, LOs old_ents2new_ents) {
   if (prod_dim == VERT) return;
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   auto ncomps = 1;
   auto old_data = old_mesh->ask_leaves(prod_dim);
   auto new_data = Write<Byte>(new_mesh->nents(prod_dim), -1);
@@ -91,7 +91,7 @@ void transfer_leaves(Mesh* old_mesh, Mesh* new_mesh, Int prod_dim,
 void transfer_parents(Mesh* old_mesh, Mesh* new_mesh, Few<LOs, 4> mods2mds,
     Few<LOs, 4> prods2new_ents, Few<LOs, 4> same_ents2old_ents,
     Few<LOs, 4> same_ents2new_ents, Few<LOs, 4> old_ents2new_ents) {
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   for (Int prod_dim = 0; prod_dim <= dim; ++prod_dim) {
     auto old_p_data = (old_mesh->ask_parents(prod_dim)).parent_idx;
     auto old_c_data = (old_mesh->ask_parents(prod_dim)).codes;
@@ -138,7 +138,7 @@ void transfer_inherit(Mesh* old_mesh, Mesh* new_mesh,
     Few<LOs, 4> same_ents2new_ents, std::string const& name) {
   Few<Write<T>, 4> new_data;
   auto ncomps = old_mesh->get_tag<T>(0, name)->ncomps();
-  for (Int prod_dim = 0; prod_dim <= old_mesh->dim(); ++prod_dim) {
+  for (Int prod_dim = 0; prod_dim <= old_mesh->topo_dim(); ++prod_dim) {
     new_data[prod_dim] = Write<T>(new_mesh->nents(prod_dim), -1);
     auto old_data = old_mesh->get_array<T>(prod_dim, name);
     auto same_data =
@@ -146,7 +146,7 @@ void transfer_inherit(Mesh* old_mesh, Mesh* new_mesh,
     map_into(
         same_data, same_ents2new_ents[prod_dim], new_data[prod_dim], ncomps);
   }
-  for (Int prod_dim = 0; prod_dim <= old_mesh->dim(); ++prod_dim) {
+  for (Int prod_dim = 0; prod_dim <= old_mesh->topo_dim(); ++prod_dim) {
     auto parents = new_mesh->ask_parents(prod_dim);
     auto f = OMEGA_H_LAMBDA(LO prod) {
       auto prod_ent = prods2new_ents[prod_dim][prod];
@@ -190,7 +190,7 @@ static void transfer_inherit(Mesh* old_mesh, Mesh* new_mesh,
    across all valid dimensions */
 static void validate_tag(Mesh* m, TagBase const* tagbase) {
   auto name = tagbase->name();
-  for (Int d = 1; d <= m->dim(); ++d) {
+  for (Int d = 1; d <= m->topo_dim(); ++d) {
     OMEGA_H_CHECK(m->has_tag(d, name));
     auto dtagbase = m->get_tagbase(d, name);
     OMEGA_H_CHECK(tagbase->type() == dtagbase->type());

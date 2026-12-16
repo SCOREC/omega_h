@@ -11,11 +11,7 @@ public:
   explicit Mesh2D(Library* library) : Mesh(library) {}
 
   void set_dim(Int dim_in) override;
-
-  [[nodiscard]] inline Int dim() const override {
-    OMEGA_H_CHECK(0 <= dim_ && dim_ <= 2);
-    return dim_;
-  }
+  void set_dim(Int topo_dim_in, Int space_dim_in) override;
 };
 
 } // Omega_h

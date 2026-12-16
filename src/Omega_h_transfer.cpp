@@ -26,7 +26,7 @@ bool should_inherit(
           name == "momentum_velocity_fixed")) {
     return false;
   }
-  for (Int i = 0; i <= mesh->dim(); ++i) {
+  for (Int i = 0; i <= mesh->topo_dim(); ++i) {
     if (!mesh->has_tag(i, name)) return false;
     if (mesh->get_tagbase(i, name)->type() != tag->type()) return false;
     if (mesh->get_tagbase(i, name)->ncomps() != tag->ncomps()) return false;
@@ -51,7 +51,7 @@ bool should_fit(
   if (!is_transfer_required(opts, name, OMEGA_H_POINTWISE)) {
     return false;
   }
-  return dim == mesh->dim() && tag->type() == OMEGA_H_REAL;
+  return dim == mesh->topo_dim() && tag->type() == OMEGA_H_REAL;
 }
 
 bool is_density(
@@ -60,7 +60,7 @@ bool is_density(
   if (!is_transfer_required(opts, name, OMEGA_H_DENSITY)) {
     return false;
   }
-  return dim == mesh->dim() && tag->type() == OMEGA_H_REAL;
+  return dim == mesh->topo_dim() && tag->type() == OMEGA_H_REAL;
 }
 
 bool should_conserve(
@@ -69,11 +69,11 @@ bool should_conserve(
   if (!is_transfer_required(opts, name, OMEGA_H_CONSERVE)) {
     return false;
   }
-  return dim == mesh->dim() && tag->type() == OMEGA_H_REAL;
+  return dim == mesh->topo_dim() && tag->type() == OMEGA_H_REAL;
 }
 
 bool has_densities_or_conserved(Mesh* mesh, TransferOpts const& opts) {
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   for (Int i = 0; i < mesh->ntags(dim); ++i) {
     auto tag = mesh->get_tag(dim, i);
     if (should_conserve(mesh, opts, dim, tag)) {
@@ -87,7 +87,7 @@ bool has_densities_or_conserved(Mesh* mesh, TransferOpts const& opts) {
 }
 
 bool should_conserve_any(Mesh* mesh, TransferOpts const& opts) {
-  auto dim = mesh->dim();
+  auto dim = mesh->topo_dim();
   for (Int i = 0; i < mesh->ntags(dim); ++i) {
     if (should_conserve(mesh, opts, dim, mesh->get_tag(dim, i))) {
       return true;
@@ -242,7 +242,7 @@ void transfer_inherit_refine(Mesh* old_mesh, Mesh* new_mesh, LOs keys2edges,
     };
     parallel_for(nkeys, f, "transfer_inherit_refine(pairs)");
   }
-  if (prod_dim < old_mesh->dim()) {
+  if (prod_dim < old_mesh->topo_dim()) {
     auto dom_dim = prod_dim + 1;
     auto dom_data = old_mesh->get_array<T>(dom_dim, name);
     auto edges2doms = old_mesh->ask_graph(EDGE, dom_dim);
@@ -310,12 +310,12 @@ static void transfer_inherit_refine(Mesh* old_mesh, TransferOpts const& opts,
 static void transfer_density_refine(Mesh* old_mesh, TransferOpts const& opts,
     Mesh* new_mesh, LOs keys2edges, LOs keys2prods, LOs prods2new_ents,
     LOs same_ents2old_ents, LOs same_ents2new_ents) {
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   for (Int i = 0; i < old_mesh->ntags(dim); ++i) {
     auto tagbase = old_mesh->get_tag(dim, i);
     if (should_transfer_density(old_mesh, opts, dim, tagbase)) {
       /* just inherit the density field */
-      transfer_inherit_refine(old_mesh, new_mesh, keys2edges, old_mesh->dim(),
+      transfer_inherit_refine(old_mesh, new_mesh, keys2edges, old_mesh->topo_dim(),
           keys2prods, prods2new_ents, same_ents2old_ents, same_ents2new_ents,
           tagbase);
     }
@@ -325,7 +325,7 @@ static void transfer_density_refine(Mesh* old_mesh, TransferOpts const& opts,
 static void transfer_pointwise_refine(Mesh* old_mesh, TransferOpts const& opts,
     Mesh* new_mesh, LOs keys2edges, LOs keys2prods, LOs prods2new_ents,
     LOs same_ents2old_ents, LOs same_ents2new_ents) {
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   for (Int i = 0; i < old_mesh->ntags(dim); ++i) {
     auto tagbase = old_mesh->get_tag(dim, i);
     if (should_fit(old_mesh, opts, dim, tagbase)) {
@@ -350,7 +350,7 @@ void transfer_length(Mesh* old_mesh, Mesh* new_mesh, LOs same_ents2old_ents,
 
 void transfer_quality(Mesh* old_mesh, Mesh* new_mesh, LOs same_ents2old_ents,
     LOs same_ents2new_ents, LOs prods2new_ents) {
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   for (Int i = 0; i < old_mesh->ntags(dim); ++i) {
     auto tagbase = old_mesh->get_tag(dim, i);
     if (tagbase->name() == "quality" && tagbase->type() == OMEGA_H_REAL &&
@@ -364,7 +364,7 @@ void transfer_quality(Mesh* old_mesh, Mesh* new_mesh, LOs same_ents2old_ents,
 
 void transfer_size(Mesh* old_mesh, Mesh* new_mesh, LOs same_ents2old_ents,
     LOs same_ents2new_ents, LOs prods2new_ents) {
-  auto dim = old_mesh->dim();
+  auto dim = old_mesh->topo_dim();
   for (Int i = 0; i < old_mesh->ntags(dim); ++i) {
     auto tagbase = old_mesh->get_tag(dim, i);
     if (tagbase->name() == "size" && tagbase->type() == OMEGA_H_REAL &&
@@ -408,7 +408,7 @@ void transfer_refine(Mesh* old_mesh, TransferOpts const& opts, Mesh* new_mesh,
     transfer_face_flux(old_mesh, new_mesh, same_ents2old_ents,
         same_ents2new_ents, prods2new_ents);
   }
-  if (prod_dim == old_mesh->dim()) {
+  if (prod_dim == old_mesh->topo_dim()) {
     transfer_size(old_mesh, new_mesh, same_ents2old_ents, same_ents2new_ents,
         prods2new_ents);
     transfer_quality(old_mesh, new_mesh, same_ents2old_ents, same_ents2new_ents,
@@ -525,9 +525,9 @@ void transfer_pointwise_tmpl(Mesh* old_mesh, Mesh* new_mesh, Int key_dim,
   auto kds2kd_elems = kds2elems.a2ab;
   auto kd_elems2elems = kds2elems.ab2b;
   auto old_elem_verts2verts = old_mesh->ask_verts_of(dim);
-  auto old_coords = old_mesh->coords();
+  auto old_coords = old_mesh->coords_view<dim>();
   auto new_elem_verts2verts = new_mesh->ask_verts_of(dim);
-  auto new_coords = new_mesh->coords();
+  auto new_coords = new_mesh->coords_view<dim>();
   auto nkeys = keys2kds.size();
   auto nprods = keys2prods.last();
   auto prod_data_w = Write<Real>(nprods * ncomps);
@@ -566,7 +566,7 @@ void transfer_pointwise_tmpl(Mesh* old_mesh, Mesh* new_mesh, Int key_dim,
 void transfer_pointwise(Mesh* old_mesh, TransferOpts const& opts,
     Mesh* new_mesh, Int key_dim, LOs keys2kds, LOs keys2prods,
     LOs prods2new_ents, LOs same_ents2old_ents, LOs same_ents2new_ents) {
-  auto dim = new_mesh->dim();
+  auto dim = new_mesh->topo_dim();
   for (Int i = 0; i < old_mesh->ntags(dim); ++i) {
     auto tagbase = old_mesh->get_tag(dim, i);
     if (should_fit(old_mesh, opts, dim, tagbase)) {
@@ -601,7 +601,7 @@ void transfer_coarsen(Mesh* old_mesh, TransferOpts const& opts, Mesh* new_mesh,
     transfer_face_flux(old_mesh, new_mesh, same_ents2old_ents,
         same_ents2new_ents, prods2new_ents);
   }
-  if (prod_dim == old_mesh->dim()) {
+  if (prod_dim == old_mesh->topo_dim()) {
     transfer_size(old_mesh, new_mesh, same_ents2old_ents, same_ents2new_ents,
         prods2new_ents);
     transfer_quality(old_mesh, new_mesh, same_ents2old_ents, same_ents2new_ents,
@@ -713,7 +713,7 @@ void transfer_swap(Mesh* old_mesh, TransferOpts const& opts, Mesh* new_mesh,
     transfer_face_flux(old_mesh, new_mesh, same_ents2old_ents,
         same_ents2new_ents, prods2new_ents);
   }
-  if (prod_dim == old_mesh->dim()) {
+  if (prod_dim == old_mesh->topo_dim()) {
     transfer_size(old_mesh, new_mesh, same_ents2old_ents, same_ents2new_ents,
         prods2new_ents);
     transfer_quality(old_mesh, new_mesh, same_ents2old_ents, same_ents2new_ents,

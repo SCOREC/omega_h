@@ -1,3 +1,4 @@
+#include "coords_test.hpp"
 #include <iostream>
 
 #include "Omega_h_adapt.hpp"
@@ -13,7 +14,7 @@ using namespace Omega_h;
 
 void add_dye(Mesh* mesh) {
   auto dye_w = Write<Real>(mesh->nverts());
-  auto coords = mesh->coords();
+  auto coords = mesh->coords_view<3>();
   auto dye_fun = OMEGA_H_LAMBDA(LO vert) {
     auto x = get_vector<3>(coords, vert);
     auto left_cen = vector_3(.25, .5, .5);
@@ -33,33 +34,32 @@ void add_dye(Mesh* mesh) {
 }
 
 Reals form_pointwise(Mesh* mesh) {
-  auto dim = mesh->dim();
-  auto ecoords =
-      average_field(mesh, dim, LOs(mesh->nelems(), 0, 1), dim, mesh->coords());
+  auto ecoords_storage = test::element_centroids<3>(*mesh);
+  auto ecoords = make_coords_view<3>(ecoords_storage);
   auto pw_w = Write<Real>(mesh->nelems());
-  auto pw_fun = OMEGA_H_LAMBDA(LO elem) { pw_w[elem] = ecoords[elem * dim]; };
+  auto pw_fun = OMEGA_H_LAMBDA(LO elem) { pw_w[elem] = ecoords(elem, 0); };
   parallel_for(mesh->nelems(), pw_fun);
   return pw_w;
 }
 
 static void add_pointwise(Mesh* mesh) {
   auto data = form_pointwise(mesh);
-  mesh->add_tag(mesh->dim(), "pointwise", 1, data);
+  mesh->add_tag(mesh->topo_dim(), "pointwise", 1, data);
 }
 
 static void check_total_mass(Mesh* mesh) {
-  auto densities = mesh->get_array<Real>(mesh->dim(), "density");
+  auto densities = mesh->get_array<Real>(mesh->topo_dim(), "density");
   auto sizes = mesh->ask_sizes();
   Reals masses = multiply_each(densities, sizes);
-  auto owned_masses = mesh->owned_array(mesh->dim(), masses, 1);
+  auto owned_masses = mesh->owned_array(mesh->topo_dim(), masses, 1);
   OMEGA_H_CHECK(are_close(1.0, get_sum(mesh->comm(), owned_masses)));
 }
 
 static void postprocess_pointwise(Mesh* mesh) {
-  auto data = mesh->get_array<Real>(mesh->dim(), "pointwise");
+  auto data = mesh->get_array<Real>(mesh->topo_dim(), "pointwise");
   auto expected = form_pointwise(mesh);
   auto diff = subtract_each(data, expected);
-  mesh->add_tag(mesh->dim(), "pointwise_err", 1, diff);
+  mesh->add_tag(mesh->topo_dim(), "pointwise_err", 1, diff);
 }
 
 int main(int argc, char** argv) {
@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
   auto metrics = get_implied_isos(&mesh);
   mesh.add_tag(VERT, "metric", 1, metrics);
   add_dye(&mesh);
-  mesh.add_tag(mesh.dim(), "density", 1, Reals(mesh.nelems(), 1.0));
+  mesh.add_tag(mesh.topo_dim(), "density", 1, Reals(mesh.nelems(), 1.0));
   add_pointwise(&mesh);
   auto opts = AdaptOpts(&mesh);
   opts.xfer_opts.type_map["density"] = OMEGA_H_CONSERVE;
@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
   mid[0] = mid[1] = .5;
   Now t0 = now();
   for (Int i = 0; i < 8; ++i) {
-    auto coords = mesh.coords();
+    auto coords = mesh.coords_view<3>();
     Write<Real> warp_w(mesh.nverts() * dim);
     auto warp_fun = OMEGA_H_LAMBDA(LO vert) {
       auto x0 = get_vector<3>(coords, vert);

@@ -44,7 +44,7 @@ respective UserTransfer method at **each dimension**:
 \subsubsection ut_refine_loop Refinement Loop
 \code{.cpp}
 // In refine_element_based() - Omega_h_refine.cpp:56-81
-for (Int ent_dim = 0; ent_dim <= mesh->dim(); ++ent_dim) {
+for (Int ent_dim = 0; ent_dim <= mesh->topo_dim(); ++ent_dim) {
   // 1. Compute topology changes
   modify_ents_adapt(mesh, &new_mesh, ent_dim, ...);
 
@@ -59,7 +59,7 @@ for (Int ent_dim = 0; ent_dim <= mesh->dim(); ++ent_dim) {
 \subsubsection ut_coarsen_loop Coarsening Loop
 \code{.cpp}
 // In coarsen_element_based2() - Omega_h_coarsen.cpp:128-154
-for (Int ent_dim = 0; ent_dim <= mesh->dim(); ++ent_dim) {
+for (Int ent_dim = 0; ent_dim <= mesh->topo_dim(); ++ent_dim) {
   // 1. Compute topology changes
   modify_ents_adapt(mesh, &new_mesh, ent_dim, ...);
 
@@ -80,7 +80,7 @@ transfer_copy(mesh, opts.xfer_opts, &new_mesh, VERT);
 // -> This calls user_xfer->swap_copy_verts() at line 653
 
 // 2. THEN: Loop over edges/faces/elements (topology changed)
-for (Int ent_dim = EDGE; ent_dim <= mesh->dim(); ++ent_dim) {
+for (Int ent_dim = EDGE; ent_dim <= mesh->topo_dim(); ++ent_dim) {
   // Compute topology changes
   modify_ents_adapt(mesh, &new_mesh, ent_dim, ...);
 
@@ -212,7 +212,7 @@ executes in the following order for dimension `prod_dim`:
 4. IF prod_dim == FACE:
    - transfer_face_flux()           [Transfers face flux if present]
 
-5. IF prod_dim == mesh->dim():
+5. IF prod_dim == mesh->topo_dim():
    a. transfer_size()               [Recomputes element sizes]
    b. transfer_quality()            [Recomputes element quality]
    c. transfer_density_refine()     [Transfers density fields]
@@ -244,7 +244,7 @@ handle it entirely in the user callback.
 3. IF prod_dim == FACE:
    - transfer_face_flux()
 
-4. IF prod_dim == mesh->dim():
+4. IF prod_dim == mesh->topo_dim():
    a. transfer_size()
    b. transfer_quality()
    c. transfer_pointwise()          [For coarsen: uses vertex-based keys]
@@ -268,7 +268,7 @@ handle it entirely in the user callback.
 3. IF prod_dim == FACE:
    - transfer_face_flux()
 
-4. IF prod_dim == mesh->dim():
+4. IF prod_dim == mesh->topo_dim():
    a. transfer_size()
    b. transfer_quality()
    c. transfer_pointwise()
@@ -310,7 +310,7 @@ virtual void refine(Mesh& old_mesh, Mesh& new_mesh,
 <b>Purpose</b>: Transfer application-specific fields during edge refinement.
 
 <b>When Called</b>:
-- Once per dimension (0 to mesh->dim()) during refine_element_based()
+- Once per dimension (0 to mesh->topo_dim()) during refine_element_based()
 - After all default transfers for dimension prod_dim
 
 <b>Parameters</b>:
@@ -371,7 +371,7 @@ virtual void coarsen(Mesh& old_mesh, Mesh& new_mesh,
 <b>Purpose</b>: Transfer application-specific fields during edge collapse/coarsening.
 
 <b>When Called</b>:
-- Once per dimension (0 to mesh->dim()) during coarsen_element_based2()
+- Once per dimension (0 to mesh->topo_dim()) during coarsen_element_based2()
 - After all default transfers for dimension prod_dim
 
 <b>Parameters</b>:
@@ -419,7 +419,7 @@ virtual void swap(Mesh& old_mesh, Mesh& new_mesh,
 <b>Purpose</b>: Transfer application-specific fields during edge/face swaps.
 
 <b>When Called</b>:
-- Once per dimension (EDGE to mesh->dim()) during swap operations
+- Once per dimension (EDGE to mesh->topo_dim()) during swap operations
 - After all default transfers for dimension prod_dim
 - **NOT called for VERT dimension** (use swap_copy_verts instead)
 
@@ -501,7 +501,7 @@ special treatment during swaps, this method can have an empty implementation.
 1. **Check dimension**: Most implementations specialize behavior based on prod_dim:
    \code{.cpp}
    if (prod_dim == VERT) { /* vertex-specific logic */ }
-   else if (prod_dim == mesh->dim()) { /* element-specific logic */ }
+   else if (prod_dim == mesh->topo_dim()) { /* element-specific logic */ }
    \endcode
 
 2. **Use provided mapping arrays**: Always map through same_ents2old_ents to copy
