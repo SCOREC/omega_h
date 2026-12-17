@@ -43,6 +43,7 @@ set(Omega_h_SOURCES
   Omega_h_ghost.cpp
   Omega_h_globals.cpp
   Omega_h_gmsh.cpp
+  Omega_h_mpas.cpp
   Omega_h_grammar.cpp
   Omega_h_graph.cpp
   Omega_h_hilbert.cpp
@@ -225,6 +226,10 @@ if(Omega_h_USE_EGADS)
   target_link_libraries(omega_h PUBLIC "${EGADS_LIBRARY}")
 endif()
 
+if(Omega_h_USE_MPAS)
+  target_link_libraries(omega_h PUBLIC PkgConfig::NetCDF)
+endif()
+
 if(Omega_h_USE_SimModSuite)
   target_include_directories(omega_h PUBLIC "${SIMMODSUITE_INCLUDE_DIR}")
   target_link_libraries(omega_h PUBLIC "${SIMMODSUITE_LIBS}")
@@ -298,6 +303,9 @@ macro(osh_add_util EXE_NAME)
 endmacro(osh_add_util)
 
 osh_add_util(describe)
+if(Omega_h_USE_MPAS)
+  osh_add_util(mpas2osh)
+endif()
 osh_add_util(msh2osh)
 osh_add_util(osh2vtk)
 osh_add_util(osh2xgc)
@@ -429,6 +437,15 @@ if(BUILD_TESTING)
   endif()
   list(APPEND TEST_EXES unit_math)
   test_basefunc(run_unit_math 1 ./unit_math)
+
+  if (Omega_h_USE_MPAS)
+    if (Omega_h_MPAS_MESH_DIR)
+      test_func(run_mpas2osh 1 ./mpas2osh
+        ${Omega_h_MPAS_MESH_DIR}/greenland.nc
+        ${Omega_h_MPAS_MESH_DIR}/fieldList.txt
+        ${Omega_h_MPAS_MESH_DIR}/greenland.osh)
+    endif()
+  endif()
 
   if(Omega_h_USE_SimModSuite)
     set(d3dMesh ${CMAKE_SOURCE_DIR}/meshes/d3d)
