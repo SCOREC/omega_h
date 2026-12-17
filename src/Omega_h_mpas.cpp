@@ -41,12 +41,12 @@ FieldMap readMpasFieldList(Omega_h::filesystem::path const& filename) {
 
 #ifndef OMEGA_H_USE_MPAS
 
-Mesh read(filesystem::path const&, const FieldMap&, CommPtr comm) {
+Mesh read(filesystem::path const&, const FieldMap&, CommPtr comm, const ReadOptions&) {
   Omega_h_fail("recompile with Omega_h_USE_MPAS enabled!\n");
   return Mesh(comm->library()); //silence warning
 }
 
-Mesh read(filesystem::path const&, filesystem::path const&, CommPtr comm) {
+Mesh read(filesystem::path const&, filesystem::path const&, CommPtr comm, const ReadOptions&) {
   Omega_h_fail("recompile with Omega_h_USE_MPAS enabled!\n");
   return Mesh(comm->library()); //silence warning
 }
@@ -207,8 +207,125 @@ HostWrite<LO> createElemConnectivity(HostWrite<LO>& mpasConn, const size_t nPrim
   return elm2vtx;
 }
 
+template <class T>
+Read<T> convertTag(Mesh* mesh, Int entDim, const std::string& name) {
+  HostRead<LO> vals(mesh->get_array<LO>(entDim, name));
+  HostWrite<T> out(vals.size());
+  for(LO i=0; i<vals.size(); i++)
+    out[i] = static_cast<T>(vals[i]);
+  return Read<T>(out.write());
+}
+
+//return the names of the classification fields that are not mesh tags
+std::vector<std::string> getMissingClassificationFields(Mesh* mesh) {
+  const std::vector<std::pair<Int, std::string>> fields = {
+    {VERT, "geomModelDimCell"},
+    {VERT, "geomModelIdCell"},
+    {FACE, "geomModelDimVertex"},
+    {FACE, "geomModelIdVertex"}
+  };
+  std::vector<std::string> missing;
+  for(auto& [dim,name] : fields) {
+    if(!mesh->has_tag(dim, name))
+      missing.push_back(name);
+  }
+  return missing;
+}
+
+//Set the class_dim and class_id tags of vertices and elements from the
+// geomModel[Id|Dim][Cell|Vertex] fields and derive the edge classification.
+//An edge is classified on a model edge if it is on the mesh boundary or it
+// separates elements with different classification; its id comes from a
+// bounding vertex classified on a model edge.
+//All other edges are classified on the model entity of their adjacent elements.
+//If both bounding vertices of an edge on a model edge are classified on model
+// vertices the model edge id is unknown; fail unless createMissingModelEdges is
+// set, in which case each such edge is assigned to a new model edge.
+void setClassification(Mesh* mesh, const ReadOptions& opts) {
+  OMEGA_H_CHECK(mesh->dim() == 2);
+  //primal cell = dual vertex, primal vertex = dual triangle
+  mesh->add_tag<I8>(VERT, "class_dim", 1, convertTag<I8>(mesh, VERT, "geomModelDimCell"));
+  mesh->add_tag<ClassId>(VERT, "class_id", 1, convertTag<ClassId>(mesh, VERT, "geomModelIdCell"));
+  mesh->add_tag<I8>(FACE, "class_dim", 1, convertTag<I8>(mesh, FACE, "geomModelDimVertex"));
+  mesh->add_tag<ClassId>(FACE, "class_id", 1, convertTag<ClassId>(mesh, FACE, "geomModelIdVertex"));
+
+  HostRead<I8> vtxDim(mesh->get_array<I8>(VERT, "class_dim"));
+  HostRead<ClassId> vtxId(mesh->get_array<ClassId>(VERT, "class_id"));
+  HostRead<I8> faceDim(mesh->get_array<I8>(FACE, "class_dim"));
+  HostRead<ClassId> faceId(mesh->get_array<ClassId>(FACE, "class_id"));
+  HostRead<Real> coords(mesh->coords());
+  HostRead<LO> edge2vtx(mesh->ask_verts_of(EDGE));
+  const auto edge2face = mesh->ask_up(EDGE, FACE);
+  HostRead<LO> edge2edgeFace(edge2face.a2ab);
+  HostRead<LO> edgeFace2face(edge2face.ab2b);
+
+  const auto nEdges = mesh->nedges();
+  HostWrite<I8> edgeDim(nEdges);
+  HostWrite<ClassId> edgeId(nEdges);
+  ClassId maxModelEdgeId = -1;
+  std::vector<LO> unknownEdges; //edges on a model edge with an unknown id
+  for(LO e=0; e<nEdges; e++) {
+    const auto first = edge2edgeFace[e];
+    const auto nAdjFaces = edge2edgeFace[e+1] - first;
+    if(nAdjFaces == 2) {
+      const auto f0 = edgeFace2face[first];
+      const auto f1 = edgeFace2face[first+1];
+      if(faceDim[f0] == faceDim[f1] && faceId[f0] == faceId[f1]) {
+        edgeDim[e] = faceDim[f0];
+        edgeId[e] = faceId[f0];
+        continue;
+      }
+    }
+    //the edge is on a model edge
+    edgeDim[e] = 1;
+    edgeId[e] = -1;
+    for(Int i=0; i<2; i++) {
+      const auto v = edge2vtx[e*2+i];
+      if(vtxDim[v] > 1) {
+        Omega_h_fail("edge %d is on a model edge but its vertex %d (%f, %f) is "
+            "classified on model dim %d id %d\n", e, v, coords[v*2], coords[v*2+1],
+            vtxDim[v], vtxId[v]);
+      }
+      if(vtxDim[v] != 1) continue;
+      if(edgeId[e] != -1 && edgeId[e] != vtxId[v]) {
+        Omega_h_fail("edge %d bounding vertices are classified on "
+            "different model edges %d and %d\n", e, edgeId[e], vtxId[v]);
+      }
+      edgeId[e] = vtxId[v];
+    }
+    if(edgeId[e] == -1)
+      unknownEdges.push_back(e);
+    else
+      maxModelEdgeId = std::max(maxModelEdgeId, edgeId[e]);
+  }
+  //always report the edges when failing
+  if(opts.verbose || !opts.createMissingModelEdges) {
+    for(auto e : unknownEdges) {
+      const auto v0 = edge2vtx[e*2];
+      const auto v1 = edge2vtx[e*2+1];
+      printf("edge %d is on a model edge but both bounding vertices are classified "
+          "on model vertices: vertex %d (%f, %f) model vertex %d, "
+          "vertex %d (%f, %f) model vertex %d\n",
+          e, v0, coords[v0*2], coords[v0*2+1], vtxId[v0],
+          v1, coords[v1*2], coords[v1*2+1], vtxId[v1]);
+    }
+  }
+  if(!unknownEdges.empty() && !opts.createMissingModelEdges) {
+    Omega_h_fail("%zu edges on model edges have an unknown model edge id; "
+        "rerun with the option to create missing model edges to assign them "
+        "to new model edges\n", unknownEdges.size());
+  }
+  for(auto e : unknownEdges) {
+    edgeId[e] = ++maxModelEdgeId;
+    if(opts.verbose)
+      printf("edge %d assigned to new model edge %d\n", e, edgeId[e]);
+  }
+  mesh->add_tag<I8>(EDGE, "class_dim", 1, Read<I8>(edgeDim.write()));
+  mesh->add_tag<ClassId>(EDGE, "class_id", 1, Read<ClassId>(edgeId.write()));
+}
+
 void read_internal(int ncid, bool useCartesianCoords,
-    const FieldMap& fieldNames, Mesh* mesh) {
+    const FieldMap& fieldNames, const ReadOptions& opts, Mesh* mesh) {
   const size_t dim = 2;
   const size_t nCells = readDimension(ncid, "nCells");
   const size_t nVertices = readDimension(ncid, "nVertices");
@@ -257,13 +374,23 @@ void read_internal(int ncid, bool useCartesianCoords,
     mesh->add_tag<Real>(mesh->dim(), name, 1, filterToElems(vals, validPrimalVtx).write());
   for(auto& [name,vals] : elmFieldValsInt)
     mesh->add_tag<LO>(mesh->dim(), name, 1, filterToElems(vals, validPrimalVtx).write());
+  const auto missing = getMissingClassificationFields(mesh);
+  if(missing.empty()) {
+    setClassification(mesh, opts);
+  } else if(opts.requireClassification) {
+    for(auto& name : missing)
+      printf("missing classification field %s\n", name.c_str());
+    Omega_h_fail("classification is required but %zu classification fields "
+        "are missing; add them to the field list\n", missing.size());
+  }
 }
 
-Mesh read(int ncid, const FieldMap& mpasFieldList, CommPtr comm) {
+Mesh read(int ncid, const FieldMap& mpasFieldList, CommPtr comm,
+    const ReadOptions& opts) {
   auto mesh = Mesh(comm->library());
   bool useCartesianCoords = true;
   if (comm->rank() == 0) {
-    read_internal(ncid, useCartesianCoords, mpasFieldList, &mesh);
+    read_internal(ncid, useCartesianCoords, mpasFieldList, opts, &mesh);
   }
   fprintf(stderr, "done read\n");
   mesh.set_comm(comm);
@@ -271,20 +398,22 @@ Mesh read(int ncid, const FieldMap& mpasFieldList, CommPtr comm) {
   return mesh;
 }
 
-Mesh read(filesystem::path const& filename, const FieldMap& mpasFieldList, CommPtr comm) {
+Mesh read(filesystem::path const& filename, const FieldMap& mpasFieldList, CommPtr comm,
+    const ReadOptions& opts) {
   int retval;
   int ncid;
   retval = nc_open(filename.c_str(), NC_NOWRITE, &ncid);
   checkErr(retval);
-  auto mesh = mpas::read(ncid, mpasFieldList, comm);
+  auto mesh = mpas::read(ncid, mpasFieldList, comm, opts);
   retval = nc_close(ncid);
   checkErr(retval);
   return mesh;
 }
 
-Mesh read(filesystem::path const& filename, filesystem::path const& mpasFieldListFile, CommPtr comm) {
+Mesh read(filesystem::path const& filename, filesystem::path const& mpasFieldListFile, CommPtr comm,
+    const ReadOptions& opts) {
   const auto mpasFieldList = readMpasFieldList(mpasFieldListFile);
-  return mpas::read(filename, mpasFieldList, comm);
+  return mpas::read(filename, mpasFieldList, comm, opts);
 }
 
 Mesh read(filesystem::path const& filename, CommPtr comm) {

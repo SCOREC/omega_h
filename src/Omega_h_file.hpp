@@ -265,8 +265,20 @@ void write(filesystem::path const& basename, Mesh* mesh);
 namespace mpas {
 enum FieldType { integer, real };
 typedef std::map<std::string, FieldType> FieldMap;
-Mesh read(filesystem::path const& filename, const FieldMap& mpasFieldList, CommPtr comm);
-Mesh read(filesystem::path const& filename, filesystem::path const& mpasFieldListFile, CommPtr comm);
+struct ReadOptions {
+  /* fail if the geomModel[Id|Dim][Cell|Vertex] classification fields are
+   * not all present */
+  bool requireClassification = false;
+  /* mesh edges on a model edge whose bounding vertices are both classified
+   * on model vertices are assigned to a new model edge instead of failing */
+  bool createMissingModelEdges = false;
+  /* print each mesh edge assigned to a new model edge */
+  bool verbose = false;
+};
+Mesh read(filesystem::path const& filename, const FieldMap& mpasFieldList, CommPtr comm,
+    const ReadOptions& opts = ReadOptions());
+Mesh read(filesystem::path const& filename, filesystem::path const& mpasFieldListFile, CommPtr comm,
+    const ReadOptions& opts = ReadOptions());
 Mesh read(filesystem::path const& filename, CommPtr comm);
 }
 
